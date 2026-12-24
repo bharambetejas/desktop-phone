@@ -28,3 +28,20 @@ jobs:
           set -o pipefail
           xcodebuild -project DeskPhone.xcodeproj -scheme DeskPhone -destination 'generic/platform=iOS' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:|BUILD|failed" build.log | sort -u | head -40; exit 1; }
           grep -E "warning:.*App/Sources|App/Sources.*warning:|BUILD" build.log | sort -u | head -40
+  launch:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: scripts/setup.sh
+      - name: Open the app in the iPhone simulator
+        run: scripts/simulator-launch.sh build/simulator
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator
+          path: |
+            build/simulator/*.png
+            build/simulator/*.txt
+            build/simulator/*.ips
