@@ -7,7 +7,7 @@ concurrency: { group: testflight }
 jobs:
   upload:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check that the secrets are set
         env:
@@ -25,11 +25,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
       - run: scripts/setup.sh
+      - name: Open the app in the iPhone simulator
+        run: scripts/simulator-launch.sh build/simulator
       - name: Archive
         run: |
           set -o pipefail
           # Signed at export, so no development certificate or registered device is needed.
           xcodebuild archive -project DeskPhone.xcodeproj -scheme DeskPhone -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DeskPhone.xcarchive" -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }} > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -40; exit 1; }
+      - name: Check that every library is inside the app
+        run: scripts/check-bundle.sh "$RUNNER_TEMP/DeskPhone.xcarchive/Products/Applications/DeskPhone.app"
       - name: Sign and upload
         env:
           TEAM: ${{ secrets.APPLE_TEAM_ID }}

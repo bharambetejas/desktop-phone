@@ -30,7 +30,7 @@ targets:
       - { package: DeskKit, product: DeskCore }
       - { package: DeskKit, product: DeskRemote }
       - { package: SwiftTerm }
-      - { package: royalvnc, product: RoyalVNCKit }
+      - { package: royalvnc, product: RoyalVNCKit, embed: true } # a dynamic library, so it must be copied into the app
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.bharambetejas.deskphone

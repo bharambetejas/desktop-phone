@@ -12,6 +12,7 @@ echo "Simulator: $NAME"
 xcodebuild build -project DeskPhone.xcodeproj -scheme DeskPhone -configuration Release -destination "id=$DEV" -derivedDataPath "$OUT/dd" -skipMacroValidation -skipPackagePluginValidation > "$OUT/build.log" 2>&1 || { grep -E "error:|FAILED" "$OUT/build.log" | sort -u | head -40; exit 1; }
 wait $BOOT
 APP="$OUT/dd/Build/Products/Release-iphonesimulator/DeskPhone.app"
+scripts/check-bundle.sh "$APP"
 xcrun simctl install "$DEV" "$APP"
 touch "$OUT/start"
 FAIL=0
