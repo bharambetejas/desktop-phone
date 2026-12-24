@@ -1,0 +1,10 @@
+.DS_Store
+.build/
+node_modules/
+*.xcodeproj
+DerivedData/
+xcuserdata/
+build/
+App/Resources/Web/
+*.p12
+*.mobileprovision
