@@ -16,7 +16,7 @@ bundle() {
   find "$P" -maxdepth 1 -name '*.bundle' -exec cp -R {} "$APP/Contents/Resources/" \;
   sed -e 's/$(EXECUTABLE_NAME)/DeskPhone/; s/$(PRODUCT_BUNDLE_IDENTIFIER)/com.deskphone.preview/; s/$(PRODUCT_NAME)/DeskPhone/; s/$(PRODUCT_MODULE_NAME)/DeskPhone/; s/$(MARKETING_VERSION)/1.0/; s/$(CURRENT_PROJECT_VERSION)/1/' App/Info.plist > "$APP/Contents/Info.plist"
   plutil -remove LSRequiresIPhoneOS "$APP/Contents/Info.plist"
-  plutil -insert LSMinimumSystemVersion -string 26.0 "$APP/Contents/Info.plist"
+  plutil -insert LSMinimumSystemVersion -string 15.0 "$APP/Contents/Info.plist"
   plutil -insert UIDeviceFamily -json '[2]' "$APP/Contents/Info.plist"
   install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/DeskPhone" 2>/dev/null || true
   codesign --force --deep -s - "$APP" 2>/dev/null

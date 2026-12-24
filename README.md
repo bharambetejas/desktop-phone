@@ -4,7 +4,7 @@ A desktop for your iPhone. Connect a monitor by USB-C or AirPlay and get windows
 
 ## Install on your iPhone
 
-You need a Mac with Xcode, and iOS 18 or later.
+You need a Mac with Xcode 27 or later, and iOS 18 or later on the iPhone.
 
 1. `brew install node xcodegen`
 2. `scripts/setup.sh`
