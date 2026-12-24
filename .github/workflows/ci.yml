@@ -24,4 +24,7 @@ jobs:
       - run: brew install xcodegen
       - run: scripts/setup.sh
       - name: Build for iPhone (unsigned)
-        run: set -o pipefail; xcodebuild -project DeskPhone.xcodeproj -scheme DeskPhone -destination 'generic/platform=iOS' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*App/Sources|BUILD|failed" 
+        run: |
+          set -o pipefail
+          xcodebuild -project DeskPhone.xcodeproj -scheme DeskPhone -destination 'generic/platform=iOS' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || { grep -E "error:|BUILD|failed" build.log | sort -u | head -40; exit 1; }
+          grep -E "warning:.*App/Sources|App/Sources.*warning:|BUILD" build.log | sort -u | head -40
