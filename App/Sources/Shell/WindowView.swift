@@ -19,7 +19,7 @@ final class WindowView: UIView, PointerTarget {
         body.layer.cornerRadius = 10; body.layer.cornerCurve = .continuous; body.clipsToBounds = true
         body.layer.borderWidth = 1; body.backgroundColor = Theme.window
         addSubview(body)
-        let icon = UIImageView(image: UIImage(systemName: info.symbol)); icon.tintColor = Theme.hex(info.color); icon.contentMode = .scaleAspectFit; icon.width(16)
+        let icon = UIImageView(image: UIImage(systemName: info.symbol)); icon.tintColor = Theme.icon(info.color); icon.contentMode = .scaleAspectFit; icon.width(16)
         let id = app.windowID
         maxButton = DeskButton(symbol: "square", help: "Maximize") { Desktop.shared.focusWindow(id); Desktop.shared.perform(.toggleMaximize) }
         let buttons = [DeskButton(symbol: "minus", help: "Minimize") { Desktop.shared.wm.minimize(id); Desktop.shared.changed() }, maxButton!,

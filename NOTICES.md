@@ -1,0 +1,14 @@
+# Third-party software
+
+| Component | Licence |
+| --- | --- |
+| SwiftTerm, RoyalVNCKit, CodeMirror, isomorphic-git, buffer | MIT |
+| swift-nio, swift-nio-ssh, swift-crypto, swift-asn1, swift-atomics, swift-collections, swift-system, swift-png, swift-jpeg | Apache 2.0 |
+| CryptoSwift | zlib-style, attribution required in the product |
+| IronRDP web client | MIT or Apache 2.0 |
+| v86 | BSD 2-Clause |
+| Pyodide | MPL 2.0 |
+| Python standard library | PSF |
+| SeaBIOS and its VGA BIOS | LGPL 3.0 |
+
+Before distributing the app to other people, include the full licence texts and offer the source for SeaBIOS and Pyodide.

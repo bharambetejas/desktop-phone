@@ -26,7 +26,7 @@ final class PhoneController: UIViewController {
         previewButton = key("Use on phone", "iphone") { [weak self] in self?.showOnPhone() }
         let settings = key(nil, "gearshape") { Desktop.shared.launch("settings") }
         settings.accessibilityLabel = "Settings"
-        let top = stack(.horizontal, [stack(.vertical, [status, hint], spacing: 2), spacer(), previewButton, settings], align: .center)
+        let top = stack(.vertical, [stack(.horizontal, [status, spacer(), previewButton, settings], align: .center), hint], spacing: 4)
         func press(_ c: KeyCode) -> () -> Void { { [weak self] in guard let self else { return }; let k = KeyPress(c, c == .enter ? "\n" : c == .tab ? "\t" : "", self.sticky); self.router.key(k); self.router.keyUp(k); self.releaseSticky() } }
         let row1 = [key("esc", nil, press(.escape)), key("tab", nil, press(.tab))] + [("ctrl", KeyModifiers.control), ("opt", .option), ("cmd", .command), ("shift", .shift)].map { t, m in
             let b = key(t, nil) { [weak self] in self?.toggle(m) }; modifierButtons.append((m, b)); return b
@@ -64,7 +64,7 @@ final class PhoneController: UIViewController {
     @objc private func refresh() {
         let on = DisplayScene.connected > 0
         UIApplication.shared.isIdleTimerDisabled = on
-        status.text = on ? "Desktop connected" : "No display connected"
+        status.text = on ? "Desktop connected" : "No display"
         var h = on ? "Drag to move, tap to click, two fingers to scroll" : "Connect a monitor by USB-C or AirPlay"
         if on, GCMouse.current != nil { h = "Mouse connected" }
         if on, GCKeyboard.coalesced != nil { h += GCMouse.current != nil ? ", keyboard connected" : ". Keyboard connected" }

@@ -37,7 +37,7 @@ public struct VMConfig: Codable, Identifiable, Equatable, Sendable {
 }
 
 public struct RemoteHost: Codable, Identifiable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case ssh, vnc }
+    public enum Kind: String, Codable, Sendable { case ssh, vnc, rdp }
     public enum Auth: String, Codable, Sendable { case password, key }
     public var id = UUID()
     public var kind: Kind
@@ -52,7 +52,7 @@ public struct RemoteHost: Codable, Identifiable, Equatable, Sendable {
 
     /// Parses `user@host:port`, with `[v6]:port` support.
     public static func parse(_ s: String, kind: Kind) -> RemoteHost? {
-        var t = s.trimmingCharacters(in: .whitespaces), user = "", port = kind == .ssh ? 22 : 5900
+        var t = s.trimmingCharacters(in: .whitespaces), user = "", port = kind == .ssh ? 22 : kind == .rdp ? 3389 : 5900
         if let at = t.lastIndex(of: "@") { user = String(t[..<at]); t = String(t[t.index(after: at)...]) }
         if t.hasPrefix("["), let close = t.firstIndex(of: "]") {
             let rest = t[t.index(after: close)...]

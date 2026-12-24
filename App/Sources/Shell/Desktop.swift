@@ -24,9 +24,11 @@ class DeskApp: UIView {
     /// Called before the window goes away. Call `proceed` to allow it.
     func willClose(_ proceed: @escaping () -> Void) { proceed() }
     func closed() {}
+    /// Keys nothing else wanted.
     func shortcut(_ k: KeyPress) -> Bool { false }
+    /// App shortcuts that must win over the focused view, such as a browser's ⌘T.
+    func preempt(_ k: KeyPress) -> Bool { false }
     func appearanceChanged() {}
-    /// Files dropped on or opened with an app that is already running.
     func setTitle(_ t: String) { desktop.setTitle(windowID, t) }
     func setArgument(_ a: String?) { desktop.wm.setArgument(windowID, a) }
     func focus(_ k: KeyTarget) { keyTarget = k; if desktop.activeApp === self { desktop.setKeyTarget(k) } }
@@ -74,7 +76,8 @@ final class Desktop {
             MainActor.assumeIsolated { self?.view.applyAppearance(); self?.apps.values.forEach { $0.appearanceChanged() } }
         }
         Files.prepare()
-        if Settings.shared.restoreSession { restore() }
+        if Settings.shared.restoreSession, ProcessInfo.processInfo.environment["DESKPHONE_SELFTEST"] == nil { restore() }
+        changed()
     }
 
     var activeApp: DeskApp? { wm.focused.flatMap { apps[$0.id] } }

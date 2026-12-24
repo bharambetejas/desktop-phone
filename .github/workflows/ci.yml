@@ -1,0 +1,27 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version && xcodebuild -showsdks | grep -i ios
+      - run: scripts/test.sh
+  app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)" && xcodebuild -version
+      - run: brew install xcodegen
+      - run: scripts/setup.sh
+      - name: Build for iPhone (unsigned)
+        run: set -o pipefail; xcodebuild -project DeskPhone.xcodeproj -scheme DeskPhone -destination 'generic/platform=iOS' -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO build | grep -E "error:|warning: .*App/Sources|BUILD|failed" 

@@ -17,7 +17,7 @@ public final class GitEngine: @unchecked Sendable {
 
     public init(script: URL, repository: URL) { self.script = script; root = repository.standardizedFileURL.resolvingSymlinksInPath() }
 
-    public func run<T: Decodable & Sendable>(_ op: String, _ args: [String: Any] = [:], as: T.Type = T.self) async throws -> T {
+    public nonisolated(nonsending) func run<T: Decodable & Sendable>(_ op: String, _ args: [String: Any] = [:], as: T.Type = T.self) async throws -> T {
         var a = args; a["dir"] = root.path
         let json = String(decoding: try JSONSerialization.data(withJSONObject: a), as: UTF8.self)
         let out: String = try await withCheckedThrowingContinuation { c in
@@ -33,7 +33,7 @@ public final class GitEngine: @unchecked Sendable {
         return try JSONDecoder().decode(T.self, from: Data(out.utf8))
     }
     /// For operations whose result does not matter.
-    public func perform(_ op: String, _ args: [String: Any] = [:]) async throws { _ = try await run(op, args, as: Ignored.self) }
+    public nonisolated(nonsending) func perform(_ op: String, _ args: [String: Any] = [:]) async throws { _ = try await run(op, args, as: Ignored.self) }
     private struct Ignored: Decodable, Sendable { init(from d: Decoder) throws {} }
 
     private static func explain(_ m: String) -> String {

@@ -1,0 +1,43 @@
+# Generates DeskPhone.xcodeproj: run scripts/setup.sh
+name: DeskPhone
+options:
+  bundleIdPrefix: com.deskphone
+  deploymentTarget: { iOS: "18.0" }
+  createIntermediateGroups: true
+packages:
+  DeskKit: { path: . }
+  SwiftTerm: { url: https://github.com/migueldeicaza/SwiftTerm.git, exactVersion: 1.99.6 }
+  royalvnc: { url: https://github.com/royalapplications/royalvnc.git, revision: 92d4427c73817d8f849bb289ff190aa4b40c44ea }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DeskPhone:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+      - App/Resources/Assets.xcassets
+      - path: App/Resources/Web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - { package: DeskKit, product: DeskCore }
+      - { package: DeskKit, product: DeskRemote }
+      - { package: SwiftTerm }
+      - { package: royalvnc, product: RoyalVNCKit }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.deskphone.app
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+schemes:
+  DeskPhone:
+    build: { targets: { DeskPhone: all } }
+    run: { config: Debug }

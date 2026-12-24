@@ -5,6 +5,15 @@ import UIKit
 enum Theme {
     private static func pair(_ light: UInt32, _ dark: UInt32) -> UIColor { UIColor { $0.userInterfaceStyle == .dark ? hex(dark) : hex(light) } }
     static func hex(_ v: UInt32) -> UIColor { UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
+    /// App colours for bare icons: dark ones are lightened in dark mode so they stay visible.
+    static func icon(_ v: UInt32) -> UIColor {
+        UIColor { t in
+            let c = hex(v); var w: CGFloat = 0; c.getWhite(&w, alpha: nil)
+            guard t.userInterfaceStyle == .dark, w < 0.5 else { return c }
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0; c.getRed(&r, green: &g, blue: &b, alpha: nil)
+            let k = 0.3 + (0.5 - w); return UIColor(red: r + (1 - r) * k, green: g + (1 - g) * k, blue: b + (1 - b) * k, alpha: 1)
+        }
+    }
     static let window = pair(0xFBFBFC, 0x1F2126), panel = pair(0xF0F1F4, 0x282B31), field = pair(0xFFFFFF, 0x17191D)
     static let text = pair(0x1B1D22, 0xECEDEF), dim = pair(0x5C616B, 0xA3A8B2), faint = pair(0x858B96, 0x7C828D)
     static let line = pair(0xD7DAE0, 0x3A3E46), hover = pair(0xE4E7EC, 0x353941), danger = pair(0xC9362B, 0xFF7066)
@@ -137,7 +146,7 @@ final class ListView: UIView, PointerTarget, KeyTarget, UITableViewDataSource, S
     required init?(coder: NSCoder) { fatalError() }
 
     var selected: [ListRow] { rows.filter { selection.contains($0.id) } }
-    func select(_ ids: Set<String>) { selection = ids; lead = rows.firstIndex { ids.contains($0.id) }; table.reloadData() }
+    func setSelection(_ ids: Set<String>) { selection = ids; lead = rows.firstIndex { ids.contains($0.id) }; table.reloadData() }
 
     func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { rows.count }
     func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell {

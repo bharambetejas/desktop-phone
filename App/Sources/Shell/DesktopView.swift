@@ -139,7 +139,7 @@ final class DesktopView: UIView, PointerTarget {
         let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate(Settings.shared.clock24 ? "EEE d MMM HH:mm" : "EEE d MMM h:mm a")
         clock.setTitle(f.string(from: Date()), for: .normal)
         let l = UIDevice.current.batteryLevel
-        status.text = l < 0 ? "" : "\(Int(l * 100))%" + (UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full ? " charging" : "")
+        status.text = l <= 0 ? "" : "\(Int(l * 100))%" + (UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full ? " charging" : "")
     }
 
     // Right-click on the empty desktop.
@@ -485,13 +485,13 @@ final class LauncherView: UIView {
         let q = field.text.trimmingCharacters(in: .whitespaces).lowercased()
         var rows = AppCatalog.all.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.group.rawValue.lowercased().hasPrefix(q) }
             .sorted { a, b in q.isEmpty ? false : a.name.lowercased().hasPrefix(q) && !b.name.lowercased().hasPrefix(q) }
-            .map { ListRow(id: "app:" + $0.id, title: $0.name, symbol: $0.symbol, detail: $0.group.rawValue, tint: Theme.hex($0.color)) }
+            .map { ListRow(id: "app:" + $0.id, title: $0.name, symbol: $0.symbol, detail: $0.group.rawValue, tint: Theme.icon($0.color)) }
         if !q.isEmpty {
             if let v = try? Calculator.evaluate(q), Double(q) == nil { rows.insert(ListRow(id: "calc:" + Calculator.format(v), title: Calculator.format(v), symbol: "equal", detail: "Press Return to copy"), at: 0) }
             rows += Files.search(q, limit: 12).map { ListRow(id: "file:" + Files.relative($0), title: $0.lastPathComponent, symbol: Files.symbol($0), detail: Files.relative($0.deletingLastPathComponent())) }
             rows.append(ListRow(id: "web:" + field.text, title: "Search the web for “\(field.text)”", symbol: "magnifyingglass", detail: "Opens in Browser"))
         }
-        list.rows = rows; if let f = rows.first { list.select([f.id]) }
+        list.rows = rows; if let f = rows.first { list.setSelection([f.id]) }
     }
     private func open(_ id: String) {
         done()
@@ -514,7 +514,7 @@ final class SwitcherView: UIView {
         backgroundColor = Theme.panel; layer.cornerRadius = 14; isUserInteractionEnabled = false
         for (i, w) in list.enumerated() {
             let t = UIView(frame: CGRect(x: 10 + CGFloat(i) * 128, y: 10, width: 124, height: 98)); t.layer.cornerRadius = 10; t.layer.borderWidth = 2
-            let info = AppCatalog.info(w.appID), icon = UIImageView(image: UIImage(systemName: info?.symbol ?? "app")); icon.tintColor = Theme.hex(info?.color ?? 0x888888); icon.contentMode = .scaleAspectFit; icon.frame = CGRect(x: 44, y: 16, width: 36, height: 36)
+            let info = AppCatalog.info(w.appID), icon = UIImageView(image: UIImage(systemName: info?.symbol ?? "app")); icon.tintColor = Theme.icon(info?.color ?? 0x888888); icon.contentMode = .scaleAspectFit; icon.frame = CGRect(x: 44, y: 16, width: 36, height: 36)
             let l = label(w.title, size: 12); l.textAlignment = .center; l.frame = CGRect(x: 6, y: 64, width: 112, height: 20)
             t.addSubview(icon); t.addSubview(l); addSubview(t); tiles.append(t)
         }

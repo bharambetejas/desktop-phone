@@ -21,7 +21,8 @@ function start(language) {
     : new Worker(URL.createObjectURL(new Blob([jsWorker], { type: "text/javascript" })));
   worker.onmessage = e => {
     if (e.data.type === "ready") { ready = true; for (const q of queue.splice(0)) worker.postMessage(q); }
-    post(e.data.type === "ready" ? "runtime-ready" : e.data.type, { language, ...e.data, type: undefined, });
+    const { type, ...data } = e.data;
+    post(type === "ready" ? "runtime-ready" : type, { language, ...data });
   };
   worker.onerror = e => { post("output", { stream: "err", text: (e.message || "The runtime failed to load.") + "\n" }); post("done", { ok: false }); };
 }

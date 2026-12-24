@@ -180,6 +180,7 @@ final class InputRouter {
     func key(_ k: KeyPress) {
         if root.handleOverlayKey(k) { return }
         if let c = Shortcuts.command(for: k) { desktop.perform(c); return }
+        if let a = desktop.activeApp, !root.launcherOpen, a.preempt(k) { return }
         if let t = desktop.keyTarget {
             if t.key(k) { return }
             if let text = k.text { t.insert(text); return }

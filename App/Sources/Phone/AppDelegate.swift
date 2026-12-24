@@ -91,6 +91,7 @@ final class DesktopHost: UIViewController {
     }
 }
 
+#if targetEnvironment(macCatalyst)
 /// Mac Catalyst development harness: the desktop beside the phone controls.
 final class PreviewController: UIViewController {
     private let host = DesktopHost(), phone = PhoneController()
@@ -113,3 +114,4 @@ final class PreviewController: UIViewController {
         if let dir = ProcessInfo.processInfo.environment["DESKPHONE_SELFTEST"] { Task { await SelfTest.run(output: URL(fileURLWithPath: dir)) } }
     }
 }
+#endif

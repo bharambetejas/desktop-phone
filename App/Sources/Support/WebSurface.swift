@@ -89,7 +89,10 @@ class WebSurface: UIView, PointerTarget, ScrollTarget, KeyTarget, WKUIDelegate {
     }
     func scroll(dx: CGFloat, dy: CGFloat) -> Bool {
         let p = Desktop.shared.view.convert(Desktop.shared.router.position, to: self)
-        call("scroll", ["x": p.x, "y": p.y, "dx": dx, "dy": dy]); return true
+        call("scroll", ["x": p.x, "y": p.y, "dx": dx, "dy": dy]) { [weak self] r in
+            if r["stuck"] as? Bool == true { self?.call("scroll", ["x": p.x, "y": p.y, "dx": dx, "dy": dy, "chained": true]) }
+        }
+        return true
     }
 
     func key(_ k: KeyPress) -> Bool {
@@ -190,13 +193,15 @@ class WebSurface: UIView, PointerTarget, ScrollTarget, KeyTarget, WKUIDelegate {
     },
     choose(a) { const s = pending; pending = null; if (!s) return {}; s.selectedIndex = a.index; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); return {}; },
     scroll(a) {
-      let e = deep(a.x, a.y); const f = passFrame(e, a); if (f) return f;
+      let e = deep(a.x, a.y); const f = a.chained ? null : passFrame(e, a); if (f) return f;
       if (e && !e.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, composed: true, deltaX: a.dx, deltaY: a.dy, clientX: a.x, clientY: a.y }))) return {};
       for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement ?? e.getRootNode?.()?.host) {
         const s = getComputedStyle(e), y = /auto|scroll/.test(s.overflowY) && e.scrollHeight > e.clientHeight, x = /auto|scroll/.test(s.overflowX) && e.scrollWidth > e.clientWidth;
         if (y || x) { const t = e.scrollTop, l = e.scrollLeft; e.scrollBy({ left: a.dx, top: a.dy, behavior: "instant" }); if (e.scrollTop !== t || e.scrollLeft !== l) return {}; }
       }
-      window.scrollBy({ left: a.dx, top: a.dy, behavior: "instant" }); return {};
+      const px = scrollX, py = scrollY; window.scrollBy({ left: a.dx, top: a.dy, behavior: "instant" });
+      // At its limit, an iframe hands the scroll back to the page around it.
+      return { stuck: scrollX === px && scrollY === py };
     },
     key(a) {
       const t = active() ?? document.body, f = t.tagName === "IFRAME" ? t : null;

@@ -5,8 +5,20 @@ import UniformTypeIdentifiers
 /// The desktop's home folder. It is the app's Documents folder, so it also appears in the iOS Files app.
 enum Files {
     static let fm = FileManager.default
+    #if targetEnvironment(macCatalyst)
+    // The Mac preview is not sandboxed, so keep it out of the developer's real Documents and Library.
+    private static let base: URL = {
+        let u = URL(fileURLWithPath: ProcessInfo.processInfo.environment["DESKPHONE_HOME"] ?? NSTemporaryDirectory() + "DeskPhonePreview", isDirectory: true)
+        try? FileManager.default.createDirectory(at: u.appendingPathComponent("Home"), withIntermediateDirectories: true)
+        return u.resolvingSymlinksInPath()
+    }()
+    static let home = base.appendingPathComponent("Home", isDirectory: true)
+    static let library = base
+    #else
     static let home = fm.urls(for: .documentDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath()
-    static let trash = fm.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("Trash", isDirectory: true)
+    static let library = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    #endif
+    static let trash = library.appendingPathComponent("Trash", isDirectory: true)
     static let changed = Notification.Name("DeskFilesChanged")
     static var projects: URL { home.appendingPathComponent("Projects", isDirectory: true) }
     static var downloads: URL { home.appendingPathComponent("Downloads", isDirectory: true) }
@@ -25,7 +37,9 @@ enum Files {
     static func size(_ u: URL) -> Int { (try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
 
     static func list(_ u: URL, hidden: Bool = false) -> [URL] {
+        // iOS reports children under /private/var even when asked about /var; keep the spelling the caller used so paths compare equal.
         ((try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey], options: hidden ? [] : .skipsHiddenFiles)) ?? [])
+            .map { u.appendingPathComponent($0.lastPathComponent, isDirectory: $0.hasDirectoryPath) }
             .sorted { a, b in let x = isFolder(a), y = isFolder(b); return x != y ? x : a.lastPathComponent.localizedStandardCompare(b.lastPathComponent) == .orderedAscending }
     }
     static func search(_ q: String, in root: URL = home, limit: Int) -> [URL] {
@@ -34,7 +48,7 @@ enum Files {
         for case let u as URL in e {
             seen += 1; if seen > 20000 || out.count >= limit { break }
             if u.lastPathComponent == "node_modules" { e.skipDescendants(); continue }
-            if u.lastPathComponent.localizedCaseInsensitiveContains(q) { out.append(u) }
+            if u.lastPathComponent.localizedCaseInsensitiveContains(q) { out.append(u.path.hasPrefix("/private/") && !root.path.hasPrefix("/private/") ? URL(fileURLWithPath: String(u.path.dropFirst(8)), isDirectory: u.hasDirectoryPath) : u) }
         }
         return out
     }
@@ -85,18 +99,25 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
 
 /// Passwords and keys. Readable only while this device is unlocked, never synced or backed up elsewhere.
 enum Secrets {
+    #if targetEnvironment(macCatalyst)
+    // The unsigned Mac preview has no keychain access; nothing it stores outlives the process.
+    private static var memory: [String: Data] = [:]
+    static func get(_ k: String) -> Data? { memory[k] }
+    @discardableResult static func set(_ k: String, _ v: Data?) -> Bool { memory[k] = v; return true }
+    #else
     private static func query(_ k: String) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "DeskPhone", kSecAttrAccount: k] }
     static func get(_ k: String) -> Data? {
         var q = query(k); q[kSecReturnData] = true; var r: CFTypeRef?
         return SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess ? r as? Data : nil
     }
-    static func string(_ k: String) -> String? { get(k).map { String(decoding: $0, as: UTF8.self) } }
     @discardableResult static func set(_ k: String, _ v: Data?) -> Bool {
         SecItemDelete(query(k) as CFDictionary)
         guard let v else { return true }
         var q = query(k); q[kSecValueData] = v; q[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
+    #endif
+    static func string(_ k: String) -> String? { get(k).map { String(decoding: $0, as: UTF8.self) } }
     static func set(_ k: String, _ v: String) { set(k, v.isEmpty ? nil : Data(v.utf8)) }
 }
 
