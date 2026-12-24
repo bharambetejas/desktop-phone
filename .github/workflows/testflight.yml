@@ -1,0 +1,49 @@
+name: TestFlight
+# Started by hand only. Needs the secrets described in README.md.
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: testflight }
+jobs:
+  upload:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - name: Check that the secrets are set
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          ok=1
+          [ -n "$TEAM" ] || { echo "::error::APPLE_TEAM_ID is not set"; ok=0; }
+          [ -n "$ISSUER" ] || { echo "::error::ASC_ISSUER_ID is not set"; ok=0; }
+          [ -n "$KEY_ID" ] || { echo "::error::ASC_KEY_ID is not set"; ok=0; }
+          case "$KEY" in *"BEGIN PRIVATE KEY"*) ;; *) echo "::error::ASC_KEY_P8 is not set to the contents of the .p8 file"; ok=0;; esac
+          [ $ok = 1 ]
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: scripts/setup.sh
+      - name: Archive
+        run: |
+          set -o pipefail
+          # Signed at export, so no development certificate or registered device is needed.
+          xcodebuild archive -project DeskPhone.xcodeproj -scheme DeskPhone -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DeskPhone.xcarchive" -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }} > build.log 2>&1 || { grep -E "error:|FAILED" build.log | sort -u | head -40; exit 1; }
+      - name: Sign and upload
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          P="$RUNNER_TEMP/key.p8"; trap 'rm -f "$P"' EXIT
+          (umask 077; printf '%s\n' "$KEY" > "$P")
+          O="$RUNNER_TEMP/export.plist"
+          plutil -create xml1 "$O"
+          plutil -insert method -string app-store-connect "$O"
+          plutil -insert destination -string upload "$O"
+          plutil -insert signingStyle -string automatic "$O"
+          plutil -insert teamID -string "$TEAM" "$O"
+          plutil -insert manageAppVersionAndBuildNumber -bool NO "$O"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DeskPhone.xcarchive" -exportOptionsPlist "$O" -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$P" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER"

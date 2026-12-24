@@ -2,7 +2,23 @@
 
 A desktop for your iPhone. Connect a monitor by USB-C or AirPlay and get windows, a taskbar and apps, while the phone becomes the trackpad and keyboard. A Bluetooth mouse and keyboard work too.
 
-## Install on your iPhone
+## Install through TestFlight
+
+GitHub builds, signs and uploads the app, so no Mac with Xcode is needed. You need a paid Apple Developer Program membership.
+
+1. At [developer.apple.com/account/resources/identifiers](https://developer.apple.com/account/resources/identifiers/list), register the App ID `com.bharambetejas.deskphone` (forks: use your own, and change it in `project.yml`).
+2. In [App Store Connect](https://appstoreconnect.apple.com/apps), add a new iOS app with that bundle ID.
+3. Under Users and Access > Integrations > App Store Connect API, create a team key with the **Admin** role (cloud signing needs it) and download the `.p8` file.
+4. Store the four secrets. Each command asks for its value, so nothing lands in your shell history:
+   ```
+   gh secret set APPLE_TEAM_ID
+   gh secret set ASC_ISSUER_ID
+   gh secret set ASC_KEY_ID
+   gh secret set ASC_KEY_P8 < ~/Downloads/AuthKey_XXXXXXXXXX.p8
+   ```
+5. Run `gh workflow run TestFlight`. When the build has been processed, answer its encryption question in App Store Connect and add yourself as an internal tester.
+
+## Install from Xcode
 
 You need a Mac with Xcode 27 or later, and iOS 18 or later on the iPhone.
 
