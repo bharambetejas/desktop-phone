@@ -14,6 +14,7 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci --ignore-scripts --no-audit --no-fund && npm run -s build
         working-directory: Web
+      - run: sudo apt-get update -q && sudo apt-get install -yq debootstrap debian-archive-keyring
       - run: Debian/build.sh
       - name: Time everyday tasks on a copy
         run: |
