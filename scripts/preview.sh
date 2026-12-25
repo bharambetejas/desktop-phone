@@ -48,8 +48,9 @@ case "${1:-}" in
       DESKPHONE_HOME="$OUT/$part/home" DESKPHONE_SELFTEST="$OUT/$part" DESKPHONE_PART="$part" \
         "$APP/Contents/MacOS/DeskPhone" > "$OUT/$part/stdout.txt" 2>&1 & PIDS+=($!)
     done
-    # Stop anything still running after a minute.
-    ( sleep 60; kill "${PIDS[@]}" ) >/dev/null 2>&1 & W=$!
+    # Stop anything still running after a minute. Debian's test boots twice, so it gets longer.
+    LIMIT=60; case " $* " in *" linux "*) LIMIT=280 ;; esac
+    ( sleep $LIMIT; kill "${PIDS[@]}" ) >/dev/null 2>&1 & W=$!
     R=0; for p in "${PIDS[@]}"; do wait "$p" || R=1; done; { pkill -P $W; kill $W; } 2>/dev/null || true
     for part in "$@"; do echo "== $part"; cat "$OUT/$part/log.txt" 2>/dev/null || { echo "no log"; tail -5 "$OUT/$part/stdout.txt"; }; echo; done
     exit $R ;;

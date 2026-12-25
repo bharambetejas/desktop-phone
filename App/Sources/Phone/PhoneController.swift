@@ -24,7 +24,7 @@ final class PhoneController: UIViewController {
         keys.router = router; keys.onTyped = { [weak self] in self?.releaseSticky() }
         view.addSubview(keys)
 
-        previewButton = key("Use on phone", "iphone") { [weak self] in self?.showOnPhone() }
+        previewButton = key("On phone", "iphone") { [weak self] in self?.showOnPhone() }
         reconnectButton = key(nil, "arrow.clockwise") { [weak self] in guard let self else { return }; DisplayLog.add("reconnect tapped"); self.display.register(on: self) }
         reconnectButton.accessibilityLabel = "Reconnect display"
         let settings = key(nil, "gearshape") { Desktop.shared.launch("settings") }

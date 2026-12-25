@@ -250,12 +250,26 @@ class WebSurface: UIView, PointerTarget, ScrollTarget, KeyTarget, WKUIDelegate {
 final class DeskScheme: NSObject, WKURLSchemeHandler {
     /// Extra files exposed under desk://app/user/<name>.
     var files: [String: URL] = [:]
+    /// Answers desk://app/native/<name>. Returning nil reports a failure to the page.
+    var native: ((_ name: String, _ query: [String: String], _ body: Data?) async -> Data?)?
     private var live: Set<ObjectIdentifier> = []
     static let bundle = Bundle.main.resourceURL!.appendingPathComponent("Web", isDirectory: true)
 
     func webView(_ w: WKWebView, start t: WKURLSchemeTask) {
         let id = ObjectIdentifier(t); live.insert(id)
         guard let u = t.request.url else { return }
+        if u.path.hasPrefix("/native/") {
+            let q = Dictionary((URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { a, _ in a }
+            let body = t.request.httpMethod == "POST" ? t.request.httpBody ?? Data() : nil
+            Task {
+                let r = await native?(u.lastPathComponent, q, body)
+                guard live.remove(id) != nil else { return }
+                t.didReceive(HTTPURLResponse(url: u, statusCode: r == nil ? 500 : 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/octet-stream", "Content-Length": "\(r?.count ?? 0)", "Cache-Control": "no-store"])!)
+                if let r, !r.isEmpty { t.didReceive(r) }
+                t.didFinish()
+            }
+            return
+        }
         let file = u.path.hasPrefix("/user/") ? files[u.lastPathComponent] : StaticFiles.resolve(u.path(percentEncoded: true), root: Self.bundle)
         guard let file, let h = try? FileHandle(forReadingFrom: file) else {
             t.didReceive(HTTPURLResponse(url: u, statusCode: 404, httpVersion: nil, headerFields: nil)!); t.didFinish(); return

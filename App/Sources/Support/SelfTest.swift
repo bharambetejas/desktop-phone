@@ -51,6 +51,7 @@ enum SelfTest {
         case "vnc": await vnc()
         case "rdp": await rdp()
         case "phone": await phone()
+        case "linux": await linux()
         // The desktop as an enlarged 4K panel shows it: twice the size, four times the pixels.
         case "sharp": d.view.setRendering(scale: 4); await sharp(); await web()
         default: check(false, "unknown part")
@@ -195,7 +196,7 @@ enum SelfTest {
         do { try SSHIdentity.authorize(at: auth) } catch { check(false, "write key", "\(error)"); return }
         let h = RemoteHost(kind: .ssh, name: "Local", host: "127.0.0.1", port: port, username: user); var k = h; k.auth = .key; HostBook.save(k)
         UserDefaults.standard.removeObject(forKey: "knownHosts")
-        d.launch("terminal", argument: h.id.uuidString); let asked = await until(6) { d.view.hasDialog }; check(asked, "asks about unknown server"); await shot("hostkey")
+        d.launch("ssh", argument: h.id.uuidString); let asked = await until(6) { d.view.hasDialog }; check(asked, "asks about unknown server"); await shot("hostkey")
         press(.enter)
         guard let s = find(d.activeApp!, { $0 is TermSurface }) as? TermSurface else { check(false, "terminal surface"); return }
         await wait(1.5); r.type("echo $((6*7))-ok\n"); let ok = await until(6) { s.screenText.contains("42-ok") }; check(ok, "shell runs a command", s.screenText); await shot("terminal")
@@ -236,6 +237,40 @@ enum SelfTest {
         r.type("cat > /out/ctrl; echo done > /out/after\n"); await wait(0.5); r.type("x\n"); await wait(0.3); press(.letter("d"), .control, "d")
         let ctl = await until(5) { Files.fm.fileExists(atPath: out + "/after") }; check(ctl, "Control-D reaches the server"); await shot("rdp")
         d.wm.toggleMaximize(d.wm.focused!.id); d.view.setNeedsLayout(); d.view.layoutIfNeeded(); await wait(3); await shot("rdp-large"); check(s.connected, "survives a resize")
+    }
+
+    /// Needs DESKPHONE_DEBIAN: a folder with the files the app downloads.
+    private static func linux() async {
+        guard let from = ProcessInfo.processInfo.environment["DESKPHONE_DEBIAN"].map({ URL(fileURLWithPath: $0) }) else { check(false, "DESKPHONE_DEBIAN is not set"); return }
+        d.launch("terminal"); await wait(0.5); await shot("install"); check(LinuxMachine.shared.status == .missing, "offers to install"); d.apps.keys.forEach { d.close($0) }
+        let to = LinuxMachine.dir, t0 = Date(); try? Files.fm.createDirectory(at: to, withIntermediateDirectories: true)
+        do {
+            for n in ["disk.img.xz", "state.bin.xz"] { let h = try FileHandle(forReadingFrom: from.appendingPathComponent(n)), out = to.appendingPathComponent(String(n.dropLast(3))); try await Task.detached { try LinuxImage.unpack(h, to: out) }.value }
+            for n in ["vmlinuz", "initrd.img"] { try Files.fm.copyItem(at: from.appendingPathComponent(n), to: to.appendingPathComponent(n)) }
+            try Data("1".utf8).write(to: to.appendingPathComponent("installed"))
+        } catch { check(false, "unpacks", "\(error)"); return }
+        log.append("INFO unpacked in \(Int(Date().timeIntervalSince(t0))) s"); LinuxMachine.shared.recheck()
+        func open() async -> LinuxApp? {
+            let t = Date(); d.launch("terminal")
+            let up = await until(60) { LinuxMachine.shared.status == .running }; check(up, "Debian opens from its saved state", "\(LinuxMachine.shared.status)")
+            log.append(String(format: "INFO opened in %.1f s", Date().timeIntervalSince(t))); return up ? d.activeApp as? LinuxApp : nil
+        }
+        guard let a = await open() else { return }
+        func type(_ c: String, _ want: String, _ limit: Double, _ name: String) async { let t = Date(); r.type(c + "\n"); let ok = await until(limit) { a.surface.screenText.contains(want) }; check(ok, name + String(format: " (%.1f s)", Date().timeIntervalSince(t)), a.surface.screenText.suffix(700).description) }
+        await type("echo $((6*7))-ok", "42-ok", 10, "the shell runs a command")
+        await type("python3 -c 'print(\"py\"*3)'", "pypypy", 40, "Python runs")
+        await type("stty size", "\(a.surface.term.terminalDimensions.rows) \(a.surface.term.terminalDimensions.cols)", 10, "the terminal size reaches Debian"); await shot("terminal")
+        await type("clear; date +%F", { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = .gmt; return f.string(from: Date()) }(), 10, "the clock is right")
+        await type("clear; curl -sS https://example.com | grep -o 'Example Domain' | head -1", "Example Domain", 40, "HTTPS works"); await shot("network")
+        await type("clear; echo kept-$((40+2)) > note; sync; sudo id -un; sleep 3000 & jobs", "Running", 20, "sudo and background jobs")
+        let t = Date(); d.close(a.windowID); if d.view.hasDialog { await click("Close") }
+        let saved = await until(60) { LinuxMachine.shared.status == .off }; check(saved && LinuxMachine.shared.hasState, "closing the window saves Debian", "\(LinuxMachine.shared.status)")
+        log.append(String(format: "INFO saved in %.1f s", Date().timeIntervalSince(t)))
+        guard let b = await open() else { return }
+        r.type("clear; cat note; jobs\n"); let kept = await until(20) { b.surface.screenText.contains("kept-42") && b.surface.screenText.contains("sleep 3000") }; check(kept, "files and running programs survive", b.surface.screenText); await shot("resumed")
+        LinuxMachine.shared.turnOff(); let off = await until(30) { LinuxMachine.shared.status == .off }; check(off, "turns off")
+        LinuxMachine.shared.start(); let cold = await until(100) { LinuxMachine.shared.status == .running }; check(cold, "starts again after a full shutdown", "\(LinuxMachine.shared.status)")
+        if cold { await wait(2); r.type("clear; cat note\n"); let ok = await until(20) { b.surface.screenText.contains("kept-42") }; check(ok, "files survive a shutdown", b.surface.screenText) }
     }
 
     private static func sharp() async {
