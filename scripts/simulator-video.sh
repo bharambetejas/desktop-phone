@@ -12,8 +12,11 @@ plutil -insert UILaunchScreen -json '{}' "$A/Info.plist"; plutil -insert UIAppli
 codesign -s - "$A"
 DEV=$(xcrun simctl list devices available -j | python3 -c 'import json,re,sys; print(max((tuple(map(int,re.findall(r"\d+",r.split("iOS-")[1]))),d["udid"]) for r,ds in json.load(sys.stdin)["devices"].items() if "iOS-" in r for d in ds if d["name"].startswith("iPhone"))[1])')
 xcrun simctl boot "$DEV" || true; xcrun simctl bootstatus "$DEV" -b > /dev/null; xcrun simctl install "$DEV" "$A"
-for on in 0 1; do
-  SIMCTL_CHILD_AD_SCRIPT=$on xcrun simctl launch --stderr="$PWD/$OUT/err$on.txt" "$DEV" $ID > /dev/null; sleep 42
-  echo "ad script $on: $(grep RESULT "$OUT/err$on.txt" || tail -3 "$OUT/err$on.txt")"
-  xcrun simctl io "$DEV" screenshot "$PWD/$OUT/video$on.png" > /dev/null 2>&1 || true; xcrun simctl terminate "$DEV" $ID || true
-done
+# A plain streamed video first: if that fails too, the simulator is at fault and not YouTube.
+printf '%s\n' "plain 0 desktop https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" "youtube-off 0 desktop" "youtube-on 1 desktop" "youtube-mobile 0 mobile" "vimeo 1 desktop https://player.vimeo.com/video/76979871" > "$OUT/cases"
+while read -r name on mode page; do
+  if [ -n "$page" ]; then export SIMCTL_CHILD_PAGE=$page; else unset SIMCTL_CHILD_PAGE; fi
+  SIMCTL_CHILD_AD_SCRIPT=$on SIMCTL_CHILD_MODE=$mode xcrun simctl launch --stderr="$PWD/$OUT/err-$name.txt" "$DEV" $ID < /dev/null > /dev/null; sleep 42
+  echo "ad script $on, $name: $(grep RESULT "$OUT/err-$name.txt" || tail -3 "$OUT/err-$name.txt")"
+  xcrun simctl io "$DEV" screenshot "$PWD/$OUT/$name.png" < /dev/null 2>&1 | tail -1; xcrun simctl terminate "$DEV" $ID < /dev/null || true
+done < "$OUT/cases"
