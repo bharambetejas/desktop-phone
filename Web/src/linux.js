@@ -11,6 +11,7 @@ class Disk {
   load() { this.onload?.({}); }
   get(o, n, f) { native(`disk?o=${o}&n=${n}`).then(r => r.arrayBuffer()).then(b => { if (b.byteLength !== n) throw new Error("The disk could not be read."); f(new Uint8Array(b)); }).catch(fail); }
   set(o, d, f) { native(`disk?o=${o}`, d.slice()).then(r => { if (!r.ok) throw new Error("The disk could not be written. The phone may be full."); f(); }).catch(fail); }
+  get_and_cache(o, n, f) { this.get(o, n, f); }
   get_from_cache() {} get_buffer(f) { f(); } get_state() { return []; } set_state() {}
 }
 

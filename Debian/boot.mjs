@@ -11,7 +11,7 @@ const disk = {
   byteLength: fstatSync(fd).size, load() { this.onload?.({}); },
   get(o, n, f) { const b = new Uint8Array(n); readSync(fd, b, 0, n, o); setImmediate(f, b); },
   set(o, d, f) { writeSync(fd, d, 0, d.length, o); setImmediate(f); },
-  get_from_cache() {}, get_buffer(f) { f(); }, get_state() { return []; }, set_state() {},
+  get_and_cache(o, n, f) { this.get(o, n, f); }, get_from_cache() {}, get_buffer(f) { f(); }, get_state() { return []; }, set_state() {},
 };
 const t0 = Date.now();
 const vm = new V86({

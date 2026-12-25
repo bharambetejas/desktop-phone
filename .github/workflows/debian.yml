@@ -16,6 +16,9 @@ jobs:
         working-directory: Web
       - run: sudo apt-get update -q && sudo apt-get install -yq debootstrap debian-archive-keyring
       - run: Debian/build.sh
+      - run: mkdir build/base && cp build/debian/vmlinuz build/debian/initrd.img build/base/ && xz -T0 -1 -c build/debian/disk.img > build/base/disk.img.xz && ls -l build/base
+      - uses: actions/upload-artifact@v4
+        with: { name: debian-base, path: build/base, compression-level: 0, retention-days: 5 }
       - name: Time everyday tasks on a copy
         run: |
           mkdir build/try && cp --sparse=always build/debian/* build/try/
