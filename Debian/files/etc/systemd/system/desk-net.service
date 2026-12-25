@@ -1,0 +1,8 @@
+[Unit]
+Description=Network through the phone
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/desk-net
+[Install]
+WantedBy=multi-user.target

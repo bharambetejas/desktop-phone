@@ -1,0 +1,6 @@
+#!/bin/sh
+# Newer Claude Code releases are 64-bit programs only; 2.1.112 is the last that runs on 32-bit Debian.
+set -e
+echo "Installing Claude Code 2.1.112, the last version for 32-bit systems. It no longer gets updates."
+npm_config_prefix="$HOME/.local" npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.112
+echo "Done. Run: claude"

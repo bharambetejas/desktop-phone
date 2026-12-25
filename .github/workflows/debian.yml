@@ -1,0 +1,30 @@
+name: Debian
+on:
+  workflow_dispatch:
+  push: { branches: [main], paths: ["Debian/**", ".github/workflows/debian.yml"] }
+permissions: { contents: read }
+concurrency: { group: debian, cancel-in-progress: true }
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts --no-audit --no-fund && npm run -s build
+        working-directory: Web
+      - run: Debian/build.sh
+      - name: Time everyday tasks on a copy
+        run: |
+          mkdir build/try && cp --sparse=always build/debian/* build/try/
+          # Claude Code is only added to this test copy; it isn't ours to redistribute.
+          curl -fsSL https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-2.1.112.tgz -o c.tgz
+          sudo mkdir -p /mnt/try && sudo mount -o loop build/try/disk.img /mnt/try && sudo mkdir -p /mnt/try/opt/claude && sudo tar xzf c.tgz -C /mnt/try/opt/claude && sudo umount /mnt/try
+          node Debian/boot.mjs build/try bench
+      - name: Save the first-start snapshot
+        run: node Debian/boot.mjs build/debian
+      - name: Compress
+        run: cd build/debian && xz -T0 -6 --check=crc32 disk.img state.bin && ls -l && sha256sum *
+      - uses: actions/upload-artifact@v4
+        with: { name: debian, path: build/debian, compression-level: 0, retention-days: 5 }

@@ -1,0 +1,11 @@
+#!/bin/sh
+# The emulator's router has a fixed address, so there is no need to wait for DHCP.
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  IF=$(ls /sys/class/net | grep -v '^lo$' | head -1); [ -n "$IF" ] && break; sleep 0.3
+done
+echo 'nameserver 192.168.86.1' > /etc/resolv.conf
+printf '127.0.0.1 localhost debian\n' > /etc/hosts; echo debian > /etc/hostname; hostname debian
+ip link set lo up
+[ -n "$IF" ] || exit 0
+ip link set "$IF" up; ip addr replace 192.168.86.100/24 dev "$IF"; ip route replace default via 192.168.86.1
+exit 0

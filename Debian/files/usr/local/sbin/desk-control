@@ -1,0 +1,14 @@
+#!/bin/bash
+# DeskPhone talks to this over the first serial port, separate from the terminal.
+stty -F /dev/ttyS0 115200 raw -echo
+exec 3<>/dev/ttyS0
+echo READY >&3
+while IFS= read -r line <&3; do
+  case "$line" in
+    # Woken from a saved state: the clock stopped while the phone was away.
+    WAKE) hwclock --hctosys --utc; /usr/local/sbin/desk-net; echo AWAKE >&3 ;;
+    TRIM) sync; echo 3 > /proc/sys/vm/drop_caches; echo TRIMMED >&3 ;;
+    "RUN "*) timeout 300 su - me -c "${line#RUN }" > /tmp/run.out 2>&1; code=$?; tail -c 600 /tmp/run.out | tr '\n' ' ' >&3; echo " EXIT $code" >&3 ;;
+    OFF) echo BYE >&3; systemctl poweroff ;;
+  esac
+done

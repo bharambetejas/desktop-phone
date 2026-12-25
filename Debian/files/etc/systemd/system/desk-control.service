@@ -1,0 +1,7 @@
+[Unit]
+Description=Messages from DeskPhone
+[Service]
+ExecStart=/usr/local/sbin/desk-control
+Restart=always
+[Install]
+WantedBy=multi-user.target
