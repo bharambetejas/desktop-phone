@@ -51,6 +51,8 @@ enum SelfTest {
         case "vnc": await vnc()
         case "rdp": await rdp()
         case "phone": await phone()
+        // The desktop as an enlarged 4K panel shows it: twice the size, four times the pixels.
+        case "sharp": d.view.setRendering(scale: 4); await sharp(); await web()
         default: check(false, "unknown part")
         }
         log.append("DONE failures=\(failures)")
@@ -234,6 +236,25 @@ enum SelfTest {
         r.type("cat > /out/ctrl; echo done > /out/after\n"); await wait(0.5); r.type("x\n"); await wait(0.3); press(.letter("d"), .control, "d")
         let ctl = await until(5) { Files.fm.fileExists(atPath: out + "/after") }; check(ctl, "Control-D reaches the server"); await shot("rdp")
         d.wm.toggleMaximize(d.wm.focused!.id); d.view.setNeedsLayout(); d.view.layoutIfNeeded(); await wait(3); await shot("rdp-large"); check(s.connected, "survives a resize")
+    }
+
+    private static func sharp() async {
+        d.launch("notes"); await wait(0.4); r.type("Sharp text"); d.launch("editor"); d.launch("terminal"); d.launch("settings"); await wait(1.2)
+        var worst: [String: CGFloat] = [:]
+        func walk(_ v: UIView) {
+            if v is WKWebView { return }
+            if v is UILabel || String(describing: type(of: v)).contains("TextLayout") || v is CursorView || v is UIImageView { let k = String(describing: type(of: v)); worst[k] = min(worst[k] ?? 99, v is UILabel || v is CursorView ? v.layer.contentsScale : v.contentScaleFactor) }
+            if v is UITextView { func layers(_ l: CALayer) { if l.contents != nil { let k = "text layer \(l.delegate.map { String(describing: type(of: $0)) } ?? "none")"; worst[k] = min(worst[k] ?? 99, l.contentsScale) }; l.sublayers?.forEach(layers) }; layers(v.layer) }
+            if let i = (v as? UIImageView)?.image { worst["image"] = min(worst["image"] ?? 99, i.scale) }
+            v.subviews.forEach(walk)
+        }
+        walk(d.view)
+        check((worst["UILabel"] ?? 0) >= 4, "labels draw at panel resolution", "\(worst)")
+        check((worst["CursorView"] ?? 0) >= 4, "the pointer draws at panel resolution", "\(worst)")
+        log.append("INFO scales \(worst)")
+let e = find(d.view, { $0 is CodeSurface }) as? CodeSurface, r = e == nil ? nil : await js(e!.page.web, "devicePixelRatio") as? Double
+        check(r == 4, "web content draws at panel resolution", "\(r ?? -1)")
+        d.apps.keys.forEach { d.close($0) }; await wait(0.3)
     }
 
     private static func phone() async {

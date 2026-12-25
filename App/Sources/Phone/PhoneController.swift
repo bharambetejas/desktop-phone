@@ -7,8 +7,9 @@ final class PhoneController: UIViewController {
     private let pad = TrackpadView(), keys = KeyCaptureView()
     private let status = label("", size: 15, weight: .semibold, color: .white), hint = label("", size: 13, color: Theme.hex(0x9AA1AD), lines: 0)
     private var modifierButtons: [(KeyModifiers, UIButton)] = [], sticky: KeyModifiers = []
-    private var previewButton: UIButton!
-    private var accessory: AnyObject?
+    private var previewButton: UIButton!, reconnectButton: UIButton!
+    private let display = DisplayRegistration()
+    private var retries: [Timer] = [], sleepTimer: Timer?, wasOn = false
     private var router: InputRouter { Desktop.shared.router }
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
@@ -24,9 +25,11 @@ final class PhoneController: UIViewController {
         view.addSubview(keys)
 
         previewButton = key("Use on phone", "iphone") { [weak self] in self?.showOnPhone() }
+        reconnectButton = key(nil, "arrow.clockwise") { [weak self] in guard let self else { return }; DisplayLog.add("reconnect tapped"); self.display.register(on: self) }
+        reconnectButton.accessibilityLabel = "Reconnect display"
         let settings = key(nil, "gearshape") { Desktop.shared.launch("settings") }
         settings.accessibilityLabel = "Settings"
-        let top = stack(.vertical, [stack(.horizontal, [status, spacer(), previewButton, settings], align: .center), hint], spacing: 4)
+        let top = stack(.vertical, [stack(.horizontal, [status, spacer(), previewButton, reconnectButton, settings], align: .center), hint], spacing: 4)
         func press(_ c: KeyCode) -> () -> Void { { [weak self] in guard let self else { return }; let k = KeyPress(c, c == .enter ? "\n" : c == .tab ? "\t" : "", self.sticky); self.router.key(k); self.router.keyUp(k); self.releaseSticky() } }
         let row1 = [key("esc", nil, press(.escape)), key("tab", nil, press(.tab))] + [("ctrl", KeyModifiers.control), ("opt", .option), ("cmd", .command), ("shift", .shift)].map { t, m in
             let b = key(t, nil) { [weak self] in self?.toggle(m) }; modifierButtons.append((m, b)); return b
@@ -47,29 +50,38 @@ final class PhoneController: UIViewController {
         for n in [DisplayScene.changed, .GCMouseDidConnect, .GCMouseDidDisconnect, .GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
             NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: n, object: nil)
         }
-        registerDisplay()
+        NotificationCenter.default.addObserver(self, selector: #selector(becameActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        display.register(on: self)
         refresh()
     }
     override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); keys.becomeFirstResponder() }
 
-    /// iOS 27 mirrors the phone unless a scene accessory is registered.
-    private func registerDisplay() {
-        #if !targetEnvironment(macCatalyst)
-        if #available(iOS 27.0, *) {
-            accessory = registerSceneAccessory(.externalNonInteractive(sceneConfiguration: AppDelegate.displayConfiguration(.windowExternalDisplayNonInteractive)))
-        }
-        #endif
+    /// iOS doesn't always offer the display again after a drop, so ask again a few times.
+    private func recover(after delays: [Double]) {
+        retries.forEach { $0.invalidate() }
+        retries = delays.map { s in Timer.scheduledTimer(withTimeInterval: s, repeats: false) { [weak self] _ in MainActor.assumeIsolated {
+            guard let self, DisplayScene.connected == 0, UIApplication.shared.applicationState == .active, self.presentedViewController == nil else { return }
+            self.display.register(on: self)
+        } } }
     }
+    @objc private func becameActive() { if DisplayScene.connected == 0 { recover(after: [0.5, 3]) } }
 
     @objc private func refresh() {
         let on = DisplayScene.connected > 0
-        UIApplication.shared.isIdleTimerDisabled = on
+        // Locking the phone ends the display session, so stay awake while connected and for a while after a drop.
+        sleepTimer?.invalidate()
+        if on || wasOn { UIApplication.shared.isIdleTimerDisabled = true }
+        if on { retries.forEach { $0.invalidate() }; retries = [] } else if wasOn {
+            recover(after: [1, 3, 7, 15, 30])
+            sleepTimer = Timer.scheduledTimer(withTimeInterval: 180, repeats: false) { _ in MainActor.assumeIsolated { UIApplication.shared.isIdleTimerDisabled = false } }
+        }
+        wasOn = on
         status.text = on ? "Desktop connected" : "No display"
-        var h = on ? "Drag to move, tap to click, two fingers to scroll" : "Connect a monitor by USB-C or AirPlay"
+        var h = on ? "Drag to move, tap to click, two fingers to scroll" : "Connect a monitor by USB-C or AirPlay. If it was connected, tap the reload button."
         if on, GCMouse.current != nil { h = "Mouse connected" }
         if on, GCKeyboard.coalesced != nil { h += GCMouse.current != nil ? ", keyboard connected" : ". Keyboard connected" }
         hint.text = h
-        previewButton.isHidden = on
+        previewButton.isHidden = on; reconnectButton.isHidden = on
         if on, presentedViewController is OnPhoneController { dismiss(animated: true) }
         GCMouse.mice().forEach(attach)
     }
@@ -113,14 +125,31 @@ final class PhoneController: UIViewController {
     }
 }
 
+/// iOS 27 shows the desktop only while a visible screen holds one of these registrations.
+final class DisplayRegistration {
+    private var handle: AnyObject?
+    private weak var owner: UIViewController?
+    func register(on c: UIViewController) {
+        #if !targetEnvironment(macCatalyst)
+        if #available(iOS 27.0, *) {
+            if let h = handle as? UISceneAccessoryRegistration, let owner { DisplayLog.add("asking iOS for the display again, available \(h.isAvailable)"); owner.unregisterSceneAccessory(h) }
+            let h = c.registerSceneAccessory(.externalNonInteractive(sceneConfiguration: AppDelegate.displayConfiguration(.windowExternalDisplayNonInteractive)))
+            h.isEnabled = true; handle = h; owner = c
+        }
+        #endif
+    }
+}
+
 /// Runs the desktop on the phone's own screen, for use without a monitor.
 final class OnPhoneController: UIViewController {
-    private let host = DesktopHost(), touch = DirectTouchView(), keys = KeyCaptureView()
+    private let host = DesktopHost(), touch = DirectTouchView(), keys = KeyCaptureView(), display = DisplayRegistration()
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
     override var prefersStatusBarHidden: Bool { true }
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black; host.fixedSize = CGSize(width: 1100, height: 510)
+        // This screen covers the trackpad, which would otherwise end its registration.
+        display.register(on: self)
         addChild(host); view.pin(host.view); host.didMove(toParent: self); view.pin(touch)
         keys.router = Desktop.shared.router; view.addSubview(keys)
         let kb = DeskButton(symbol: "keyboard", kind: .filled, help: "Keyboard") { [weak self] in self?.keys.showsKeyboard.toggle(); self?.keys.becomeFirstResponder(); self?.keys.reloadInputViews() }

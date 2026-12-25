@@ -37,6 +37,13 @@ final class DesktopView: UIView, PointerTarget {
         taskbar.pin(s)
     }
 
+    /// Pixels drawn per desktop point. Every view below follows it, web pages included.
+    func setRendering(scale: CGFloat) {
+        let k = max((scale * 100).rounded() / 100, 0.5)
+        if traitOverrides.contains(UITraitDisplayScale.self), traitOverrides.displayScale == k { return }
+        traitOverrides.displayScale = k
+    }
+
     func applyAppearance() {
         overrideUserInterfaceStyle = Settings.shared.dark ? .dark : .light
         taskbar.backgroundColor = Theme.panel
@@ -74,10 +81,11 @@ final class DesktopView: UIView, PointerTarget {
 
     func layoutWindows(animated: Bool) {
         let wm = desktop.wm
+        guard wm.windows.contains(where: { s in windows[s.id].map { $0.frame != wm.frame(of: s) } ?? false }) else { return }
         let apply = {
             for s in wm.windows { if let v = self.windows[s.id] { let f = wm.frame(of: s); if v.frame != f { v.frame = f; v.layoutIfNeeded() } } }
         }
-        animated && !UIAccessibility.isReduceMotionEnabled ? UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: apply) : apply()
+        animated && !UIAccessibility.isReduceMotionEnabled && !Settings.shared.smooth ? UIView.animate(withDuration: 0.16, delay: 0, options: [.curveEaseOut, .allowUserInteraction], animations: apply) : apply()
     }
 
     /// Makes the view hierarchy match the window manager.
@@ -92,6 +100,8 @@ final class DesktopView: UIView, PointerTarget {
         }
         layoutWindows(animated: true)
         syncTaskbar()
+        guard spaceItems != [wm.spaceCount, wm.currentSpace, Settings.shared.accent] else { return }
+        spaceItems = [wm.spaceCount, wm.currentSpace, Settings.shared.accent]
         spaceButtons.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for n in 0..<wm.spaceCount {
             let b = DeskButton("\(n + 1)", help: "Desktop \(n + 1)") { [desktop] in desktop.wm.switchSpace(n); desktop.changed() }
@@ -100,7 +110,7 @@ final class DesktopView: UIView, PointerTarget {
         spaceButtons.addArrangedSubview(DeskButton(symbol: "plus", help: "New desktop") { [desktop] in desktop.perform(.newSpace) })
     }
 
-    private var taskItems: [String] = []
+    private var taskItems: [String] = [], spaceItems: [Int] = []
     private func syncTaskbar() {
         let wm = desktop.wm
         let pinned = ["files", "browser", "editor", "terminal"]

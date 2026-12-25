@@ -1,3 +1,4 @@
+import AVFAudio
 import DeskCore
 import UIKit
 
@@ -42,23 +43,40 @@ final class PhoneScene: UIResponder, UIWindowSceneDelegate {
 final class DisplayScene: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     static let changed = Notification.Name("DeskDisplayChanged")
-    static private(set) var connected = 0
+    private static var live: Set<ObjectIdentifier> = []
+    static var connected: Int { live.count }
 
     func scene(_ scene: UIScene, willConnectTo s: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene else { return }
-        // Fill the panel: no safe-area inset for older TVs, and the sharpest mode it offers.
+        // The system picks the video mode. Changing it here restarts the cable link, which some monitors answer by disconnecting.
         ws.screen.overscanCompensation = .none
-        if let best = ws.screen.availableModes.max(by: { $0.size.width * $0.size.height < $1.size.width * $1.size.height }) { ws.screen.currentMode = best }
         let w = UIWindow(windowScene: ws)
         w.rootViewController = DesktopHost(); w.isHidden = false; window = w
-        Self.connected += 1
+        Self.live.insert(ObjectIdentifier(scene))
+        let m = ws.screen.currentMode?.size ?? .zero, b = ws.screen.bounds.size
+        DisplayLog.add("connected \(Int(b.width))x\(Int(b.height)) points at \(ws.screen.scale)x, mode \(Int(m.width))x\(Int(m.height)), \(ws.screen.maximumFramesPerSecond) Hz, \(DisplayLog.wireless ? "AirPlay" : "cable")")
         NotificationCenter.default.post(name: Self.changed, object: nil)
     }
+    func sceneWillEnterForeground(_ scene: UIScene) { DisplayLog.add("shown"); (window?.rootViewController as? DesktopHost)?.attach() }
+    func sceneDidEnterBackground(_ scene: UIScene) { DisplayLog.add("hidden by iOS"); Desktop.shared.save() }
     func sceneDidDisconnect(_ scene: UIScene) {
-        window?.isHidden = true; window = nil; Self.connected = max(0, Self.connected - 1)
+        window?.isHidden = true; window = nil; Self.live.remove(ObjectIdentifier(scene))
+        DisplayLog.add("disconnected, app \(UIApplication.shared.applicationState == .active ? "active" : "not active"), heat level \(ProcessInfo.processInfo.thermalState.rawValue), battery \(Int(UIDevice.current.batteryLevel * 100))%")
         Desktop.shared.save()
         NotificationCenter.default.post(name: Self.changed, object: nil)
     }
+}
+
+/// A short record of display events, so a dropped connection can be diagnosed from the phone.
+enum DisplayLog {
+    private static let key = "displayLog"
+    static var text: String { (UserDefaults.standard.stringArray(forKey: key) ?? []).joined(separator: "\n") }
+    static func add(_ s: String) {
+        let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm:ss"
+        UserDefaults.standard.set(((UserDefaults.standard.stringArray(forKey: key) ?? []) + ["\(f.string(from: Date())) \(s)"]).suffix(60).map { $0 }, forKey: key)
+    }
+    /// AirPlay sends each frame over Wi-Fi, so less detail means less delay. iOS only reveals this through the audio route.
+    static var wireless: Bool { AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay } }
 }
 
 /// Lays the desktop out at the chosen scale inside whatever space it is given.
@@ -74,12 +92,14 @@ final class DesktopHost: UIViewController {
     override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); attach() }
     func attach() { if Desktop.shared.view.superview !== view { view.addSubview(Desktop.shared.view); view.setNeedsLayout() } }
     @objc private func relayout() { view.setNeedsLayout() }
+    override func viewIsAppearing(_ a: Bool) { super.viewIsAppearing(a); view.setNeedsLayout() }
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let d = Desktop.shared.view, d.superview === view, view.bounds.width > 0 else { return }
         let real = fixedSize ?? view.bounds.size
-        // Aim for a 1440-point-wide desktop on any panel, then apply the user's scale.
-        let base = fixedSize != nil ? 1 : max(real.width / 1440, 0.5)
+        let screen = view.window?.windowScene?.screen.scale ?? 1
+        // A desktop 1080 points tall: one to one on a 1080p panel, sharper text on anything larger.
+        let base = fixedSize != nil ? 1 : max(real.height / 1080, 0.75)
         let s = base * Settings.shared.scale
         let size = CGSize(width: (real.width / s).rounded(), height: (real.height / s).rounded())
         d.transform = .identity
@@ -87,6 +107,8 @@ final class DesktopHost: UIViewController {
         d.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         let fit = min(view.bounds.width / size.width, view.bounds.height / size.height)
         d.transform = CGAffineTransform(scaleX: fit, y: fit)
+        // Draw at the panel's real pixels; otherwise everything is drawn small and stretched.
+        d.setRendering(scale: Settings.shared.smooth ? 1 : fit * screen)
         d.setNeedsLayout()
     }
 }

@@ -507,7 +507,8 @@ final class SettingsApp: DeskApp {
         let scales = [0.75, 1, 1.25, 1.5]
         let shortcuts = Shortcuts.table.map { x -> UIView in labeled(x.keys, label(Self.name(x.command), size: 13)) }
         let views: [UIView] = [head("Appearance"), labeled("Dark mode", toggle(s.dark) { s.dark = $0 }), labeled("Accent color", choice(Theme.accents.map(\.0), s.accent) { s.accent = $0 }), labeled("Wallpaper", choice(WallpaperView.palettes.map(\.0), s.wallpaper) { s.wallpaper = $0 }),
-                               labeled("Display scale", choice(scales.map { "\(Int($0 * 100))%" }, scales.firstIndex(of: s.scale) ?? 1) { s.scale = scales[$0] }), labeled("24-hour clock", toggle(s.clock24) { s.clock24 = $0 }),
+                               labeled("Display scale", choice(scales.map { "\(Int($0 * 100))%" }, scales.firstIndex(of: s.scale) ?? 1) { s.scale = scales[$0] }), labeled("Picture", choice(["Automatic", "Sharpest", "Smoothest"], s.quality) { s.quality = $0 }),
+                               labeled("Display log", stack(.horizontal, [DeskButton("Copy") { UIPasteboard.general.string = DisplayLog.text; Desktop.shared.toast("Display log copied") }, spacer()])), labeled("24-hour clock", toggle(s.clock24) { s.clock24 = $0 }),
                                head("Pointer"), labeled("Speed", speed), labeled("Natural scrolling", toggle(s.naturalScroll) { s.naturalScroll = $0 }),
                                head("General"), labeled("Reopen windows", toggle(s.restoreSession) { s.restoreSession = $0 }), labeled("Search engine", choice(Settings.engines.map(\.0), s.search) { s.search = $0 }),
                                labeled("SSH key", stack(.horizontal, [DeskButton("Copy public key") { SSHIdentity.copyPublic() }, DeskButton("Import key") { SSHIdentity.importKey() }, spacer()])),
