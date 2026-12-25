@@ -1,5 +1,6 @@
 #!/bin/bash
 # Check that YouTube plays in an iPhone web view, without and with the browser's ad script. Needs Xcode.
+# Run it on a Mac at home: YouTube asks GitHub's servers to sign in, so it can't be checked in CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
