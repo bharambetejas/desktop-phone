@@ -16,8 +16,11 @@ final class Scene: UIResponder, UIWindowSceneDelegate {
         let web = WKWebView(frame: CGRect(x: 0, y: 60, width: 1200, height: 800), configuration: c); v.view.addSubview(web)
         web.load(URLRequest(url: URL(string: "https://www.youtube.com/watch?v=aqz-KE-bpKQ")!))
         Task {
-            try? await Task.sleep(for: .seconds(30))
-            let r = try? await web.evaluateJavaScript("(()=>{const p=document.querySelector('.html5-video-player'),v=p?.querySelector('video');return ['MSE '+!!window.MediaSource,'managed '+!!window.ManagedMediaSource,'time '+v?.currentTime,'paused '+v?.paused,'ad '+p?.classList.contains('ad-showing'),'message '+(document.querySelector('.ytp-error-content,#reason')?.innerText||'none'),document.title,navigator.userAgent].join(' | ')})()")
+            try? await Task.sleep(for: .seconds(15))
+            // The same kind of scripted click the desktop pointer makes.
+            _ = try? await web.evaluateJavaScript("(()=>{const v=document.querySelector('.html5-video-player video');if(v?.paused)document.querySelector('.ytp-play-button')?.click();return 1})()")
+            try? await Task.sleep(for: .seconds(20))
+            let r = try? await web.evaluateJavaScript("(()=>{const p=document.querySelector('.html5-video-player'),v=p?.querySelector('video');return ['MSE '+!!window.MediaSource,'managed '+!!window.ManagedMediaSource,'time '+v?.currentTime,'paused '+v?.paused,'ready '+v?.readyState,'media error '+(v?.error?.message||'none'),'player '+p?.className.match(/(unstarted|playing|paused|buffering|ended)-mode/)?.[0],'ad '+p?.classList.contains('ad-showing'),'message '+(document.querySelector('.ytp-error-content,#reason')?.innerText||'none'),document.title,navigator.userAgent].join(' | ')})()")
             FileHandle.standardError.write(Data("RESULT \(r ?? "nil")\n".utf8))
         }
     }
