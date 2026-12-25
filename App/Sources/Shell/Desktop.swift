@@ -38,7 +38,7 @@ final class Settings {
     static let shared = Settings()
     private let d = UserDefaults.standard
     static let changed = Notification.Name("DeskSettingsChanged")
-    private init() { d.register(defaults: ["dark": true, "accent": 0, "wallpaper": 0, "speed": 1.4, "scale": 1.0, "natural": true, "restore": true, "clock24": false, "search": 0, "editorSize": 14, "quality": 0]) }
+    private init() { d.register(defaults: ["dark": true, "accent": 0, "wallpaper": 0, "speed": 1.4, "scale": 1.0, "natural": true, "restore": true, "clock24": false, "search": 0, "editorSize": 14, "quality": 0, "adBlock": true]) }
     private func set(_ v: Any, _ k: String) { d.set(v, forKey: k); NotificationCenter.default.post(name: Self.changed, object: k) }
     var dark: Bool { get { d.bool(forKey: "dark") } set { set(newValue, "dark") } }
     var accent: Int { get { d.integer(forKey: "accent") } set { set(newValue, "accent") } }
@@ -50,6 +50,7 @@ final class Settings {
     var clock24: Bool { get { d.bool(forKey: "clock24") } set { set(newValue, "clock24") } }
     var search: Int { get { d.integer(forKey: "search") } set { set(newValue, "search") } }
     var editorSize: Int { get { d.integer(forKey: "editorSize") } set { set(newValue, "editorSize") } }
+    var adBlock: Bool { get { d.bool(forKey: "adBlock") } set { set(newValue, "adBlock") } }
     /// 0 decides by connection, 1 is sharpest, 2 is smoothest.
     var quality: Int { get { d.integer(forKey: "quality") } set { set(newValue, "quality") } }
     var smooth: Bool { quality == 2 || (quality == 0 && DisplayLog.wireless) }

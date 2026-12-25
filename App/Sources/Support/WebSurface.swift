@@ -7,13 +7,16 @@ class WebSurface: UIView, PointerTarget, ScrollTarget, KeyTarget, WKUIDelegate {
     let web: WKWebView
     static let world = WKContentWorld.world(name: "desk")
     private var style: CursorStyle = .arrow, moving = false, frames: [WKFrameInfo] = []
+    static let inputScript = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
     var onNewWindow: ((URL) -> Void)?
+    /// Asked before a page opens a window. Links the user middle-clicks don't go through here.
+    var allowsWindow: ((WKNavigationAction) -> Bool)?
     var extraMenu: ((URL?, URL?, String) -> [MenuItem])?
 
     init(configuration c: WKWebViewConfiguration = .init()) {
         c.mediaTypesRequiringUserActionForPlayback = []; c.allowsInlineMediaPlayback = true
         c.preferences.javaScriptCanOpenWindowsAutomatically = true
-        c.userContentController.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        c.userContentController.addUserScript(Self.inputScript)
         web = WKWebView(frame: .zero, configuration: c)
         super.init(frame: .zero)
         c.userContentController.add(FrameSink(self), contentWorld: Self.world, name: "frame")
@@ -111,7 +114,7 @@ class WebSurface: UIView, PointerTarget, ScrollTarget, KeyTarget, WKUIDelegate {
     // MARK: Dialogs and windows
 
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let u = a.request.url { onNewWindow?(u) }; return nil
+        if let u = a.request.url, allowsWindow?(a) ?? true { onNewWindow?(u) }; return nil
     }
     func webView(_ w: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
         Desktop.shared.alert(f.securityOrigin.host, m); completionHandler()

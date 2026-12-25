@@ -217,6 +217,7 @@ final class DesktopView: UIView, PointerTarget {
 
     func showMenu(_ items: [MenuItem], at p: CGPoint, above: Bool = false) {
         closeMenu()
+        hideTooltip()
         let m = MenuView(items: items) { [weak self] in self?.closeMenu() }
         let s = m.preferredSize(maxHeight: bounds.height - 16)
         var o = CGPoint(x: p.x, y: above ? p.y - s.height : p.y)

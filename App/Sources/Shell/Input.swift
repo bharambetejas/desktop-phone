@@ -121,6 +121,14 @@ final class InputRouter {
         }
     }
 
+    /// Lets go of whatever is pressed, without counting as a click on a button.
+    func cancel() {
+        guard let c = captured else { return }
+        captured = nil
+        if let u = c.view as? UIControl { u.isHighlighted = false; u.sendActions(for: .touchUpOutside) } else { deliver(PointerEvent(phase: .up, location: position, button: c.button, clicks: 0, modifiers: modifiers), to: c.view) }
+        move(to: position)
+    }
+
     func click(_ b: PointerButton = .left) { button(b, down: true); button(b, down: false) }
 
     func scroll(dx: CGFloat, dy: CGFloat) {

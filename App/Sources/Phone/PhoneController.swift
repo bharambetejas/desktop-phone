@@ -7,7 +7,9 @@ final class PhoneController: UIViewController {
     private let pad = TrackpadView(), keys = KeyCaptureView()
     private let status = label("", size: 15, weight: .semibold, color: .white), hint = label("", size: 13, color: Theme.hex(0x9AA1AD), lines: 0)
     private var modifierButtons: [(KeyModifiers, UIButton)] = [], sticky: KeyModifiers = []
-    private var previewButton: UIButton!, reconnectButton: UIButton!
+    private var previewButton: UIButton!, reconnectButton: UIButton!, mouseButton: UIButton!
+    let mouse = MouseView()
+    private var wantsControls = false
     private let display = DisplayRegistration()
     private var retries: [Timer] = [], sleepTimer: Timer?, wasOn = false
     private var router: InputRouter { Desktop.shared.router }
@@ -27,9 +29,10 @@ final class PhoneController: UIViewController {
         previewButton = key("On phone", "iphone") { [weak self] in self?.showOnPhone() }
         reconnectButton = key(nil, "arrow.clockwise") { [weak self] in guard let self else { return }; DisplayLog.add("reconnect tapped"); self.display.register(on: self) }
         reconnectButton.accessibilityLabel = "Reconnect display"
+        mouseButton = key("Mouse", "computermouse") { [weak self] in self?.wantsControls = false; self?.refresh() }
         let settings = key(nil, "gearshape") { Desktop.shared.launch("settings") }
         settings.accessibilityLabel = "Settings"
-        let top = stack(.vertical, [stack(.horizontal, [status, spacer(), previewButton, reconnectButton, settings], align: .center), hint], spacing: 4)
+        let top = stack(.vertical, [stack(.horizontal, [status, spacer(), previewButton, reconnectButton, mouseButton, settings], align: .center), hint], spacing: 4)
         func press(_ c: KeyCode) -> () -> Void { { [weak self] in guard let self else { return }; let k = KeyPress(c, c == .enter ? "\n" : c == .tab ? "\t" : "", self.sticky); self.router.key(k); self.router.keyUp(k); self.releaseSticky() } }
         let row1 = [key("esc", nil, press(.escape)), key("tab", nil, press(.tab))] + [("ctrl", KeyModifiers.control), ("opt", .option), ("cmd", .command), ("shift", .shift)].map { t, m in
             let b = key(t, nil) { [weak self] in self?.toggle(m) }; modifierButtons.append((m, b)); return b
@@ -47,6 +50,8 @@ final class PhoneController: UIViewController {
         let bottom = all.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor, constant: -8); bottom.priority = .defaultHigh
         NSLayoutConstraint.activate([all.leadingAnchor.constraint(equalTo: g.leadingAnchor, constant: 10), all.trailingAnchor.constraint(equalTo: g.trailingAnchor, constant: -10),
                                      all.topAnchor.constraint(equalTo: g.topAnchor, constant: 8), bottom, all.bottomAnchor.constraint(lessThanOrEqualTo: g.bottomAnchor, constant: -8)])
+        mouse.router = router; mouse.isHidden = true; view.pin(mouse)
+        mouse.onControls = { [weak self] in self?.wantsControls = true; self?.refresh() }
         for n in [DisplayScene.changed, .GCMouseDidConnect, .GCMouseDidDisconnect, .GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
             NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: n, object: nil)
         }
@@ -82,6 +87,9 @@ final class PhoneController: UIViewController {
         if on, GCKeyboard.coalesced != nil { h += GCMouse.current != nil ? ", keyboard connected" : ". Keyboard connected" }
         hint.text = h
         previewButton.isHidden = on; reconnectButton.isHidden = on
+        let hasMouse = !GCMouse.mice().isEmpty
+        if !hasMouse { wantsControls = false; mouse.disconnected() }
+        mouseButton.isHidden = !(on && hasMouse); mouse.isHidden = !(on && hasMouse) || wantsControls
         if on, presentedViewController is OnPhoneController { dismiss(animated: true) }
         GCMouse.mice().forEach(attach)
     }
@@ -89,11 +97,15 @@ final class PhoneController: UIViewController {
     private func attach(_ m: GCMouse) {
         guard let i = m.mouseInput else { return }
         m.handlerQueue = .main
-        let r = router
-        i.mouseMovedHandler = { _, dx, dy in MainActor.assumeIsolated { let s = CGFloat(Settings.shared.pointerSpeed); r.move(by: CGSize(width: CGFloat(dx) * s, height: -CGFloat(dy) * s)) } }
-        let bind: (GCControllerButtonInput?, PointerButton) -> Void = { b, which in b?.pressedChangedHandler = { _, _, down in MainActor.assumeIsolated { r.button(which, down: down) } } }
+        let r = router, v = mouse
+        i.mouseMovedHandler = { _, dx, dy in MainActor.assumeIsolated {
+            // On the phone's own screen, iOS's pointer is the one to follow.
+            guard DisplayScene.connected > 0 else { return }
+            v.bridge.mouseMoved(); let s = CGFloat(Settings.shared.pointerSpeed); r.move(by: CGSize(width: CGFloat(dx) * s, height: -CGFloat(dy) * s))
+        } }
+        let bind: (GCControllerButtonInput?, PointerButton) -> Void = { b, which in b?.pressedChangedHandler = { _, _, down in MainActor.assumeIsolated { if DisplayScene.connected > 0 { v.hardware(which, down: down) } } } }
         bind(i.leftButton, .left); bind(i.rightButton, .right); bind(i.middleButton, .middle)
-        i.scroll.valueChangedHandler = { _, x, y in MainActor.assumeIsolated { let s: CGFloat = Settings.shared.naturalScroll ? 1 : -1; r.scroll(dx: -CGFloat(x) * 12 * s, dy: -CGFloat(y) * 12 * s) } }
+        i.scroll.valueChangedHandler = { _, x, y in MainActor.assumeIsolated { guard DisplayScene.connected > 0 else { return }; v.reportsScroll = true; let s: CGFloat = Settings.shared.naturalScroll ? 1 : -1; r.scroll(dx: -CGFloat(x) * 12 * s, dy: -CGFloat(y) * 12 * s) } }
     }
 
     private func showOnPhone() {
@@ -123,6 +135,57 @@ final class PhoneController: UIViewController {
         for e in [UIControl.Event.touchUpInside, .touchUpOutside, .touchCancel] { b.addAction(UIAction { [router] _ in router.button(which, down: false) }, for: e) }
         return b
     }
+}
+
+/// Covers the phone while a mouse is in use. iOS turns mouse clicks into taps wherever its own pointer happens to be on the
+/// phone, so every point of the screen has to count as the mouse button.
+final class MouseView: UIView {
+    weak var router: InputRouter?
+    var bridge = MouseBridge(), reportsScroll = false, onControls: (() -> Void)?
+    private var touches: Set<UITouch> = [], last = CGPoint.zero, logged = false
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true; backgroundColor = .black
+        let icon = UIImageView(image: UIImage(systemName: "computermouse", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34))); icon.tintColor = Theme.hex(0x9AA1AD); icon.contentMode = .center
+        let t = label("Mouse connected", size: 17, weight: .semibold, color: .white), h = label("Click anywhere. For a right click, you can also hold Control.\nTap with two fingers for the phone's controls.", size: 14, color: Theme.hex(0x9AA1AD), lines: 0)
+        t.textAlignment = .center; h.textAlignment = .center
+        let s = stack(.vertical, [icon, t, h], spacing: 10); s.isUserInteractionEnabled = false; s.translatesAutoresizingMaskIntoConstraints = false; addSubview(s)
+        NSLayoutConstraint.activate([s.centerXAnchor.constraint(equalTo: centerXAnchor), s.centerYAnchor.constraint(equalTo: centerYAnchor), s.widthAnchor.constraint(equalTo: widthAnchor, constant: -56)])
+        let wheel = UIPanGestureRecognizer(target: self, action: #selector(wheel)); wheel.allowedScrollTypesMask = .all; wheel.allowedTouchTypes = []; addGestureRecognizer(wheel)
+        isAccessibilityElement = true; accessibilityLabel = "Mouse connected"; accessibilityHint = "Shows the phone's controls"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func accessibilityActivate() -> Bool { onControls?(); return true }
+
+    func hardware(_ b: PointerButton, down: Bool) { if bridge.button(b.rawValue, down: down) { router?.button(b, down: down) } }
+    func disconnected() { for b in bridge.disconnect() { PointerButton(rawValue: b).map { router?.button($0, down: false) } }; reportsScroll = false; logged = false; touches = [] }
+    func tapBegan(secondary: Bool) {
+        let b: PointerButton = secondary || router?.modifiers.contains(.control) == true ? .right : .left
+        if bridge.tapBegan(b.rawValue) { router?.button(b, down: true) }
+    }
+    func tapEnded() { if let b = bridge.tapEnded().flatMap(PointerButton.init) { router?.button(b, down: false) } }
+    func showControls() { if bridge.tapEnded() != nil { router?.cancel() }; onControls?() }
+
+    @objc private func wheel(_ g: UIPanGestureRecognizer) {
+        let t = g.translation(in: self); g.setTranslation(.zero, in: self)
+        if !reportsScroll { router?.scroll(dx: -t.x, dy: -t.y) }
+    }
+    override func touchesBegan(_ t: Set<UITouch>, with e: UIEvent?) {
+        touches.formUnion(t)
+        if touches.count > 1 { touches = []; showControls(); return }
+        guard let x = t.first else { return }
+        last = x.location(in: self)
+        if !logged { logged = true; DisplayLog.add("mouse click came as touch type \(x.type.rawValue), buttons \(e?.buttonMask.rawValue ?? 0), reports buttons \(bridge.reportsButtons)") }
+        tapBegan(secondary: e?.buttonMask.contains(.secondary) == true)
+    }
+    override func touchesMoved(_ t: Set<UITouch>, with e: UIEvent?) {
+        guard let x = t.first else { return }
+        let p = x.location(in: self), s = CGFloat(Settings.shared.pointerSpeed)
+        if let d = bridge.tapMoved(dx: p.x - last.x, dy: p.y - last.y) { router?.move(by: CGSize(width: d.dx * s, height: d.dy * s)) }
+        last = p
+    }
+    override func touchesEnded(_ t: Set<UITouch>, with e: UIEvent?) { touches.subtract(t); tapEnded() }
+    override func touchesCancelled(_ t: Set<UITouch>, with e: UIEvent?) { touchesEnded(t, with: e) }
 }
 
 /// iOS 27 shows the desktop only while a visible screen holds one of these registrations.

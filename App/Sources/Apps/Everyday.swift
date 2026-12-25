@@ -162,7 +162,7 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
     private final class Tab { let surface: WebSurface; var title = "New tab"; var watch: [NSKeyValueObservation] = []; init(_ s: WebSurface) { surface = s } }
     private var tabs: [Tab] = [], current = 0
     private let strip = UIStackView(), address = DeskField("Search or enter an address"), holder = UIView(), progress = UIView()
-    private var progressWidth: NSLayoutConstraint!, starButton: DeskButton!, downloads: [ObjectIdentifier: URL] = [:]
+    private var progressWidth: NSLayoutConstraint!, starButton: DeskButton!, shield: DeskButton!, blockedWindow: URL?, downloads: [ObjectIdentifier: URL] = [:]
     private struct Mark: Codable, Equatable { var title: String, url: String }
     private static let marks = Store<Mark>(key: "bookmarks"), visits = Store<Mark>(key: "history")
 
@@ -172,8 +172,9 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
         let tabRow = stack(.horizontal, [strip, DeskButton(symbol: "plus", help: "New tab (⌘T)") { [weak self] in self?.newTab() }, spacer()], spacing: 4, align: .center, insets: .init(top: 4, left: 8, bottom: 0, right: 8))
         tabRow.backgroundColor = Theme.panel; tabRow.height(36)
         starButton = DeskButton(symbol: "star", help: "Bookmark") { [weak self] in self?.toggleMark() }
+        shield = DeskButton(symbol: "shield.lefthalf.filled", help: "Ad blocker") { [weak self] in self?.shieldMenu() }
         let bar = toolbar([DeskButton(symbol: "chevron.left", help: "Back") { [weak self] in self?.web?.goBack() }, DeskButton(symbol: "chevron.right", help: "Forward") { [weak self] in self?.web?.goForward() },
-                           DeskButton(symbol: "arrow.clockwise", help: "Reload") { [weak self] in self?.web?.reload() }, address, starButton, DeskButton(symbol: "ellipsis", help: "More") { [weak self] in self?.more() }])
+                           DeskButton(symbol: "arrow.clockwise", help: "Reload") { [weak self] in self?.web?.reload() }, address, shield, starButton, DeskButton(symbol: "ellipsis", help: "More") { [weak self] in self?.more() }])
         progress.backgroundColor = Theme.accent; progress.height(2)
         let line = UIView(); line.height(2); line.backgroundColor = Theme.panel; progress.translatesAutoresizingMaskIntoConstraints = false; line.addSubview(progress)
         progressWidth = progress.widthAnchor.constraint(equalToConstant: 0); progressWidth.isActive = true; progress.leadingAnchor.constraint(equalTo: line.leadingAnchor).isActive = true
@@ -186,7 +187,8 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
     private var tab: Tab? { tabs.indices.contains(current) ? tabs[current] : nil }
     private var web: WKWebView? { tab?.surface.web }
 
-    override func opened(_ a: String?) { newTab(a) }
+    override func opened(_ a: String?) { newTab(a); Task { await AdBlock.shared.prepare() } }
+    override func appearanceChanged() { sync() }
     override func closed() { tabs.forEach { $0.surface.web.stopLoading(); $0.surface.web.loadHTMLString("", baseURL: nil) }; tabs = [] }
 
     private func newTab(_ target: String? = nil) {
@@ -194,6 +196,11 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
         let s = WebSurface(configuration: c), t = Tab(s), w = s.web
         w.navigationDelegate = self; w.allowsBackForwardNavigationGestures = false
         if #available(iOS 16.4, *) { w.isInspectable = true }
+        s.allowsWindow = { [weak self] a in
+            guard let self, let u = a.request.url, ["http", "https"].contains(u.scheme), AdBlock.shared.active(on: w.url?.host) else { return true }
+            if PopUps.allowed(from: w.url?.host, to: u.host, followedLink: a.navigationType == .linkActivated) { return true }
+            self.blockedWindow = u; self.desktop.toast("Blocked a pop-up. The shield button can open it.", symbol: "shield.lefthalf.filled"); return false
+        }
         s.onNewWindow = { [weak self] u in if ["http", "https"].contains(u.scheme) { self?.newTab(u.absoluteString) } }
         s.extraMenu = { [weak self] link, img, text in
             var m: [MenuItem] = []
@@ -239,6 +246,7 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
         let u = t.surface.web.url?.absoluteString ?? ""
         if keyTarget !== address { address.text = u == "about:blank" ? "" : u }
         starButton.configuration?.image = UIImage(systemName: Self.marks.load().contains { $0.url == u } ? "star.fill" : "star")
+        shield.configuration?.image = UIImage(systemName: AdBlock.shared.active(on: t.surface.web.url?.host) ? "shield.lefthalf.filled" : "shield.slash")
         setTitle(t.title); if u.hasPrefix("http") { setArgument(u) }
         showProgress()
     }
@@ -248,6 +256,15 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
         var m = Self.marks.load()
         if m.contains(where: { $0.url == u }) { m.removeAll { $0.url == u } } else { m.append(Mark(title: tab?.title ?? u, url: u)) }
         Self.marks.save(m); sync()
+    }
+    private func shieldMenu() {
+        var m: [MenuItem] = []
+        if !Settings.shared.adBlock { m.append(MenuItem("Turn on ad blocker", "shield") { Settings.shared.adBlock = true; Task { await AdBlock.shared.prepare() } }) } else {
+            if let h = web?.url?.host { let on = AdBlock.shared.active(on: h); m.append(MenuItem("Block ads on \(h)", checked: on) { [weak self] in AdBlock.shared.set(!on, for: h); self?.web?.reload(); self?.sync() }) }
+            if let u = blockedWindow { m.append(MenuItem("Open blocked pop-up from \(u.host ?? "")", "macwindow") { [weak self] in self?.blockedWindow = nil; self?.newTab(u.absoluteString) }) }
+            m.append(MenuItem("Update ad list", "arrow.clockwise") { Task { let ok = await AdBlock.shared.update(); Desktop.shared.toast(ok ? "Ad list updated" : "Couldn't update the ad list", symbol: ok ? "checkmark.circle" : "exclamationmark.triangle") } })
+        }
+        desktop.view.showMenu(m, at: desktop.router.position)
     }
     private func more() {
         let p = desktop.router.position, h = Self.visits.load().suffix(12).reversed()
@@ -299,6 +316,7 @@ final class BrowserApp: DeskApp, WKNavigationDelegate, WKDownloadDelegate {
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { failed(w, e) }
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let s = a.request.url?.scheme?.lowercased() ?? ""
+        if a.targetFrame?.isMainFrame == true { AdBlock.shared.apply(to: w, host: a.request.url?.host) }
         decisionHandler(a.shouldPerformDownload ? .download : ["http", "https", "about", "blob", "data"].contains(s) ? .allow : .cancel)
     }
     func webView(_ w: WKWebView, decidePolicyFor r: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) { decisionHandler(r.canShowMIMEType ? .allow : .download) }
@@ -510,7 +528,7 @@ final class SettingsApp: DeskApp {
                                labeled("Display scale", choice(scales.map { "\(Int($0 * 100))%" }, scales.firstIndex(of: s.scale) ?? 1) { s.scale = scales[$0] }), labeled("Picture", choice(["Automatic", "Sharpest", "Smoothest"], s.quality) { s.quality = $0 }),
                                labeled("Display log", stack(.horizontal, [DeskButton("Copy") { UIPasteboard.general.string = DisplayLog.text; Desktop.shared.toast("Display log copied") }, spacer()])), labeled("24-hour clock", toggle(s.clock24) { s.clock24 = $0 }),
                                head("Pointer"), labeled("Speed", speed), labeled("Natural scrolling", toggle(s.naturalScroll) { s.naturalScroll = $0 }),
-                               head("General"), labeled("Reopen windows", toggle(s.restoreSession) { s.restoreSession = $0 }), labeled("Search engine", choice(Settings.engines.map(\.0), s.search) { s.search = $0 }),
+                               head("General"), labeled("Reopen windows", toggle(s.restoreSession) { s.restoreSession = $0 }), labeled("Search engine", choice(Settings.engines.map(\.0), s.search) { s.search = $0 }), labeled("Block ads in browser", toggle(s.adBlock) { s.adBlock = $0; Task { await AdBlock.shared.prepare() } }),
                                labeled("SSH key", stack(.horizontal, [DeskButton("Copy public key") { SSHIdentity.copyPublic() }, DeskButton("Import key") { SSHIdentity.importKey() }, spacer()])),
                                head("Keyboard shortcuts")] + shortcuts
         let col = stack(.vertical, views, spacing: 14, insets: .init(top: 22, left: 26, bottom: 26, right: 26))

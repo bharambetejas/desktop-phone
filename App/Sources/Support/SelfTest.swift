@@ -53,6 +53,7 @@ enum SelfTest {
         case "phone": await phone()
         case "linux": await linux()
         case "install": await install()
+        case "ads": await ads()
         // The desktop as an enlarged 4K panel shows it: twice the size, four times the pixels.
         case "sharp": d.view.setRendering(scale: 4); await sharp(); await web()
         default: check(false, "unknown part")
@@ -307,6 +308,38 @@ let e = find(d.view, { $0 is CodeSurface }) as? CodeSurface, r = e == nil ? nil 
         d.apps.keys.forEach { d.close($0) }; await wait(0.3)
     }
 
+    /// Downloads the real list, then checks blocking on a local page and on YouTube.
+    private static func ads() async {
+        Settings.shared.adBlock = true; AdBlock.shared.allowedSites = []
+        let t = Date(), ok = await AdBlock.shared.update(); check(ok, String(format: "EasyList downloads and compiles (%.1f s)", Date().timeIntervalSince(t)))
+        let dir = Files.projects.appendingPathComponent("ads"); try? Files.fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let html = """
+        <!doctype html><title>Ads</title><div class="ad-banner-box" id=ad>ad</div><p id=text>text</p><button id=p style="width:200px;height:60px" onclick="window.open('https://example.net/win')">Play</button>
+        <script>window.r={};for(const[n,u]of[["ad","https://securepubads.g.doubleclick.net/tag/js/gpt.js"],["ok","https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"]]){const s=document.createElement("script");s.onload=()=>r[n]="loaded";s.onerror=()=>r[n]="blocked";s.src=u;document.head.append(s)}</script>
+        """
+        try? html.write(to: dir.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+        d.launch("server", argument: Files.relative(dir))
+        guard let s = find(d.activeApp!, { $0 is WebSurface }) as? WebSurface else { check(false, "server"); return }
+        _ = await until(8) { s.web.url?.scheme == "http" }
+        d.launch("browser", argument: s.web.url?.absoluteString); await wait(0.5)
+        guard let app = d.activeApp, let b = find(app, { $0 is WebSurface }) as? WebSurface else { check(false, "browser"); return }
+        _ = await until(15) { await js(b.web, "window.r&&r.ad&&r.ok?1:0") as? Int == 1 }
+        let state = await js(b.web, "r.ad+' '+r.ok") as? String; check(state == "blocked loaded", "blocks the ad script, not the other one", state ?? "nil")
+        let hid = await js(b.web, "getComputedStyle(document.getElementById('ad')).display+' '+getComputedStyle(document.getElementById('text')).display") as? String; check(hid == "none block", "hides the ad box, not the text", hid ?? "nil")
+        let v = await js(b.web, "(()=>{const r=document.getElementById('p').getBoundingClientRect();return [r.left+20,r.top+20]})()") as? [Double] ?? [0, 0]
+        r.move(to: b.convert(CGPoint(x: v[0], y: v[1]), to: d.view)); await wait(0.2); r.click(); await wait(0.8); await shot("popup")
+        check(find(app, { $0 is WebSurface }) === b, "pop-up stays closed")
+        await click("Ad blocker", in: app); await wait(0.3); await shot("shield"); press(.escape)
+        d.launch("browser", argument: "https://www.youtube.com/watch?v=aqz-KE-bpKQ"); await wait(0.5)
+        guard let y = find(d.activeApp!, { $0 is WebSurface }) as? WebSurface else { return }
+        let data = await until(20) { await js(y.web, "window.ytInitialPlayerResponse?.videoDetails?1:0") as? Int == 1 }
+        let left = await js(y.web, "['adPlacements','adSlots','playerAds'].filter(k=>k in (window.ytInitialPlayerResponse||{})).join()") as? String; check(data && left == "", "YouTube's ad schedule is removed", left ?? "nil")
+        // The Mac preview's web view can't stream; scripts/simulator-video.sh checks playback on iPhone instead.
+        if await js(y.web, "!!(window.MediaSource||window.ManagedMediaSource)") as? Bool != true { log.append("INFO this web view can't stream, playback not checked"); await shot("youtube"); return }
+        let plays = await until(20) { (await js(y.web, "(()=>{const p=document.querySelector('.html5-video-player');return p&&!p.classList.contains('ad-showing')?(p.querySelector('video')?.currentTime||0):0})()") as? Double ?? 0) > 2 }
+        let info = await js(y.web, "(()=>{const p=document.querySelector('.html5-video-player'),v=p?.querySelector('video');return [p?.className,v?.currentTime,v?.paused,document.querySelector('.ytp-error-content')?.innerText,'MSE '+!!window.MediaSource,'MMS '+!!window.ManagedMediaSource,'h264 '+document.createElement('video').canPlayType('video/mp4; codecs=avc1.42E01E'),navigator.userAgent].join(' | ')})()") as? String
+        check(plays, "YouTube video plays without an ad", info ?? "nil"); await shot("youtube")
+    }
     private static func phone() async {
         guard let p = d.phone else { check(false, "phone controls"); return }
         p.view.layoutIfNeeded()
@@ -317,6 +350,18 @@ let e = find(d.view, { $0 is CodeSurface }) as? CodeSurface, r = e == nil ? nil 
         let tv = find(d.activeApp!, { $0 is UITextView }) as? UITextView; r.type("one two")
         _ = tap("cmd"); _ = tap("Left"); r.type("x"); check(tv?.text == "xone two", "sticky ⌘ applies to one key", tv?.text ?? "nil")
         d.launch("files"); r.move(to: CGPoint(x: 30, y: d.view.bounds.height - 20)); _ = tap("Click"); await wait(0.3); check(d.view.launcherOpen, "Click button clicks")
+        // A mouse whose clicks arrive as taps on the phone.
+        _ = tap("esc"); await wait(0.3)
+        guard let c = p as? PhoneController else { check(false, "phone controller"); return }
+        let m = c.mouse; m.disconnected(); m.isHidden = false; p.view.layoutIfNeeded()
+        let everywhere = [CGPoint(x: 2, y: 2), CGPoint(x: p.view.bounds.midX, y: p.view.bounds.midY), CGPoint(x: p.view.bounds.maxX - 2, y: p.view.bounds.maxY - 2)].allSatisfy { p.view.hitTest($0, with: nil) === m }
+        check(everywhere, "a click anywhere on the phone reaches the mouse layer")
+        r.move(to: CGPoint(x: 30, y: d.view.bounds.height - 20)); m.tapBegan(secondary: false); m.tapEnded(); await wait(0.3); check(d.view.launcherOpen, "mouse click clicks on the desktop")
+        _ = tap("esc"); await wait(0.3); m.tapBegan(secondary: false); m.showControls(); await wait(0.3); check(!d.view.launcherOpen, "two-finger tap doesn't click")
+        m.hardware(.left, down: true); m.tapBegan(secondary: false); m.hardware(.left, down: false); m.tapEnded(); await wait(0.3); check(d.view.launcherOpen, "a click reported twice counts once")
+        _ = tap("esc"); m.isHidden = false
+        let mi = UIGraphicsImageRenderer(size: p.view.bounds.size).image { _ in p.view.drawHierarchy(in: p.view.bounds, afterScreenUpdates: true) }
+        try? mi.pngData()?.write(to: out.appendingPathComponent("mouse.png")); m.isHidden = true
         let img = UIGraphicsImageRenderer(size: p.view.bounds.size).image { _ in p.view.drawHierarchy(in: p.view.bounds, afterScreenUpdates: true) }
         try? img.pngData()?.write(to: out.appendingPathComponent("phone.png"))
     }

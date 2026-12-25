@@ -45,3 +45,13 @@ jobs:
             build/simulator/*.png
             build/simulator/*.txt
             build/simulator/*.ips
+  video:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Play a YouTube video in the iPhone simulator, with and without the ad script
+        run: scripts/simulator-video.sh build/video
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: video, path: "build/video/*.png" }
