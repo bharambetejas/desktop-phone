@@ -18,5 +18,5 @@ while read -r name on mode page; do
   if [ -n "$page" ]; then export SIMCTL_CHILD_PAGE=$page; else unset SIMCTL_CHILD_PAGE; fi
   SIMCTL_CHILD_AD_SCRIPT=$on SIMCTL_CHILD_MODE=$mode xcrun simctl launch --stderr="$PWD/$OUT/err-$name.txt" "$DEV" $ID < /dev/null > /dev/null; sleep 42
   echo "ad script $on, $name: $(grep RESULT "$OUT/err-$name.txt" || tail -3 "$OUT/err-$name.txt")"
-  xcrun simctl io "$DEV" screenshot "$PWD/$OUT/$name.png" < /dev/null 2>&1 | tail -1; xcrun simctl terminate "$DEV" $ID < /dev/null || true
+  xcrun simctl io "$DEV" screenshot "$PWD/$OUT/$name.png" < /dev/null 2>&1 | tail -1 || true; xcrun simctl terminate "$DEV" $ID < /dev/null || true
 done < "$OUT/cases"
