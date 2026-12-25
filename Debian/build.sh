@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ ! -e build/debian ] || { echo "build/debian already exists; move it away first"; exit 1; }
 mkdir -p build/debian build/debian-root
-docker build --platform linux/386 -t deskphone-debian Debian
+docker build --network=host --platform linux/386 -t deskphone-debian Debian
 C=$(docker create --platform linux/386 deskphone-debian true)
 docker export "$C" | sudo tar x -C build/debian-root --exclude=.dockerenv
 echo '/dev/sda / ext4 noatime 0 1' | sudo tee build/debian-root/etc/fstab > /dev/null
