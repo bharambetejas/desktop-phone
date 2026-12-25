@@ -34,6 +34,7 @@ The iPhone needs video output for a cable: iPhone 15 or later, except models suc
 - **Desktop:** move, resize, snap, maximize and minimize windows, virtual desktops, app search, window switcher, wallpapers, dark mode, display scaling, session restore.
 - **Everyday:** Files (also visible in the iOS Files app), tabbed browser, notes, image, video and PDF viewer, calculator.
 - **Development:** code editor, JavaScript and Python runners that work offline, Git clone, commit, pull and push, web preview server, API client, SSH terminal with port forwarding, SFTP.
+- **Terminal:** Debian 12 on the phone itself, with `apt`, Python, C, Node.js and Git. It downloads once (about 330 MB), keeps your files, and picks up where you left off. `install-claude` adds Claude Code 2.1.112, the last version for 32-bit systems.
 - **Virtual machines:** emulates a 32-bit PC for light Linux, DOS and older Windows, with ISO and disk images and saved states.
 - **Remote desktop:** RDP for Windows, VNC for Mac and Linux.
 

@@ -45,6 +45,18 @@ const flush = () => { timer = 0; const n = output.reduce((a, x) => a + x.length,
 const wait = async (word, ms) => { const end = Date.now() + ms; while (!control.includes(word)) { if (Date.now() > end) return false; await new Promise(r => setTimeout(r, 30)); } return true; };
 const say = s => { control = ""; vm.serial0_send(s + "\n"); };
 
+// The emulator throws typing away when Debian has no buffer free, so hold it until there is one.
+let typed = [], typing = 0;
+const type = b => { for (const x of b) typed.push(x); if (!typing) feed(); };
+const feed = () => {
+  typing = 0;
+  while (typed.length) {
+    const c = vm?.v86.cpu.devices.virtio_console; if (!c) { typed = []; return; }
+    if (!c.virtio.queues[0].has_request()) { typing = setTimeout(feed, 4); return; }
+    vm.bus.send("virtio-console0-input-bytes", new Uint8Array(typed.splice(0, 256)));
+  }
+};
+
 window.desk = {
   async start(o) {
     vm = new V86({
@@ -61,13 +73,13 @@ window.desk = {
           await vm.restore_state(await (await fetch("desk://app/user/state")).arrayBuffer());
           await vm.run(); say("WAKE"); await wait("AWAKE", 15000);
           vm.bus.send("virtio-console0-resize", [o.cols, o.rows]);
-          vm.bus.send("virtio-console0-input-bytes", new Uint8Array([12]));
+          type([12]);
         } else { if (!await wait("READY", 240000)) throw new Error("Debian didn't finish starting."); vm.bus.send("virtio-console0-resize", [o.cols, o.rows]); }
         post("started");
       } catch (e) { fail(e); }
     });
   },
-  input(s) { vm?.bus.send("virtio-console0-input-bytes", Uint8Array.from(atob(s), c => c.charCodeAt(0))); },
+  input(s) { type(Uint8Array.from(atob(s), c => c.charCodeAt(0))); },
   resize(c, r) { vm?.bus.send("virtio-console0-resize", [c, r]); },
   // Stops Debian and writes its memory out. Empty stretches are skipped, so little is written when it is idle.
   async save() {

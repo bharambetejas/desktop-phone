@@ -149,7 +149,12 @@ nonisolated enum LinuxImage {
     struct Part: Sendable { let name: String, size: Int, sha256: String }
     static let version = "1"
     static let base = URL(string: "https://github.com/bharambetejas/desktop-phone/releases/download/debian-1/")!
-    static let parts: [Part] = []
+    static let parts = [
+        Part(name: "vmlinuz", size: 5_744_576, sha256: "bfb98052a61b83245ec6c3b7e083f1319dda2653e713c333f551a2b510ae1f20"),
+        Part(name: "initrd.img", size: 6_702_676, sha256: "778d39366a0e1bab8fa89c41c491b4ff960fb1e21b1734a8c467e51f4aca00cd"),
+        Part(name: "state.bin.xz", size: 14_963_668, sha256: "d68cc4c7b5f64ff3d70f363486501c752c9b2ecd1b867c5ba989ba2515c3a6fc"),
+        Part(name: "disk.img.xz", size: 300_899_592, sha256: "8ca8e1814f335f21e89de29bb573e2d886671b1467089822fb0a03c13c063f61"),
+    ]
 
     static func place(_ f: URL, _ p: Part, at to: URL) throws {
         let h = try FileHandle(forReadingFrom: f); var sum = SHA256()

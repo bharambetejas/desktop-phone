@@ -52,6 +52,7 @@ enum SelfTest {
         case "rdp": await rdp()
         case "phone": await phone()
         case "linux": await linux()
+        case "install": await install()
         // The desktop as an enlarged 4K panel shows it: twice the size, four times the pixels.
         case "sharp": d.view.setRendering(scale: 4); await sharp(); await web()
         default: check(false, "unknown part")
@@ -239,6 +240,18 @@ enum SelfTest {
         d.wm.toggleMaximize(d.wm.focused!.id); d.view.setNeedsLayout(); d.view.layoutIfNeeded(); await wait(3); await shot("rdp-large"); check(s.connected, "survives a resize")
     }
 
+    /// The real Install button, download included, then Claude Code's first screen.
+    private static func install() async {
+        d.launch("terminal"); await wait(0.5); let t = Date()
+        guard let b = find(d.activeApp!, { ($0 as? DeskButton)?.configuration?.title == "Install Debian" }) else { check(false, "Install button"); return }
+        r.move(to: center(b)); r.click(); await wait(3); await shot("downloading")
+        let up = await until(150) { LinuxMachine.shared.status == .running }; check(up, String(format: "Install button downloads and opens Debian (%.0f s)", Date().timeIntervalSince(t)), "\(LinuxMachine.shared.status)")
+        guard up, let a = d.activeApp as? LinuxApp else { return }
+        func type(_ c: String, _ want: String, _ limit: Double, _ name: String) async { let t = Date(); r.type(c + "\n"); let ok = await until(limit) { a.surface.screenText.contains(want) }; check(ok, name + String(format: " (%.0f s)", Date().timeIntervalSince(t)), a.surface.screenText.suffix(900).description) }
+        await type("install-claude", "Done. Run: claude", 150, "Claude Code installs"); await shot("claude-installed")
+        await type("clear; claude", "text style", 90, "Claude Code shows its first screen"); await shot("claude")
+        r.setModifiers(.control); press(.letter("c"), .control, "c"); press(.letter("c"), .control, "c")
+    }
     /// Needs DESKPHONE_DEBIAN: a folder with the files the app downloads.
     private static func linux() async {
         guard let from = ProcessInfo.processInfo.environment["DESKPHONE_DEBIAN"].map({ URL(fileURLWithPath: $0) }) else { check(false, "DESKPHONE_DEBIAN is not set"); return }
@@ -258,11 +271,13 @@ enum SelfTest {
         guard let a = await open() else { return }
         func type(_ c: String, _ want: String, _ limit: Double, _ name: String) async { let t = Date(); r.type(c + "\n"); let ok = await until(limit) { a.surface.screenText.contains(want) }; check(ok, name + String(format: " (%.1f s)", Date().timeIntervalSince(t)), a.surface.screenText.suffix(700).description) }
         await type("echo $((6*7))-ok", "42-ok", 10, "the shell runs a command")
-        await type("python3 -c 'print(\"py\"*3)'", "pypypy", 40, "Python runs")
+        await type("clear; echo " + String(repeating: "0123456789", count: 60) + " | wc -c", "601", 15, "a long paste arrives whole")
+        await type("clear; python3 -c 'print(\"py\"*3)'", "pypypy", 40, "Python runs")
         await type("stty size", "\(a.surface.term.terminalDimensions.rows) \(a.surface.term.terminalDimensions.cols)", 10, "the terminal size reaches Debian"); await shot("terminal")
         await type("clear; date +%F", { let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.timeZone = .gmt; return f.string(from: Date()) }(), 10, "the clock is right")
-        await type("clear; curl -sS https://example.com | grep -o 'Example Domain' | head -1", "Example Domain", 40, "HTTPS works"); await shot("network")
+        await type("clear; curl -sS https://example.com | grep -c '<title>Example Domain'", "1\nme@", 40, "HTTPS works"); await shot("network")
         await type("clear; echo kept-$((40+2)) > note; sync; sudo id -un; sleep 3000 & jobs", "Running", 20, "sudo and background jobs")
+        await type("clear; sudo apt-get update 2>&1 | tail -1; echo done-$((1+1))", "done-2", 90, "apt reaches Debian's servers"); check(a.surface.screenText.contains("Reading package lists"), "apt updates its lists", a.surface.screenText); await shot("apt")
         let t = Date(); d.close(a.windowID); if d.view.hasDialog { await click("Close") }
         let saved = await until(60) { LinuxMachine.shared.status == .off }; check(saved && LinuxMachine.shared.hasState, "closing the window saves Debian", "\(LinuxMachine.shared.status)")
         log.append(String(format: "INFO saved in %.1f s", Date().timeIntervalSince(t)))
